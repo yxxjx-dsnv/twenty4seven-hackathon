@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { Check, ChevronDown, ChevronRight, PenLine, Plus, Search, X } from 'lucide-react';
 import { Link } from 'react-router';
 import { supabase } from '../../../lib/supabase';
+import { erpAccounts, erpPeople, erpProjects } from '../../../lib/erp';
 import { won, day } from '../../../lib/fmt';
 
 export type Acct = { account: string; sub: string } | null;
@@ -84,7 +85,8 @@ const PREFIX = ['(제)', '(판)', '(경)'];
 export function AccountSheet({ value, recent, onPick, onClose }: { value: Acct; recent: Recent[]; onPick: (a: Acct) => void; onClose: () => void }) {
   const [rows, setRows] = useState<{ account: string; sub_account: string }[]>([]);
   useEffect(() => {
-    supabase.from('accounts').select('account, sub_account').not('sub_account', 'is', null).order('id').then(({ data }) => setRows((data ?? []) as typeof rows));
+    erpAccounts().then((erp) => erp?.length ? setRows(erp)
+      : supabase.from('accounts').select('account, sub_account').not('sub_account', 'is', null).order('id').then(({ data }) => setRows((data ?? []) as typeof rows)));
   }, []);
   const frequent = useMemo(() => {
     const n = new Map<string, number>();
@@ -182,16 +184,20 @@ export function AttendeesSheet({ me, value, total, recent, onPick, onClose }: {
   useEffect(() => {
     if (!q.trim()) { setHits([]); return; }
     const t = setTimeout(async () => {
-      const { data } = await supabase.rpc('search_employees', { q: q.trim() });
+      const term = q.trim(), org = await erpPeople();
+      if (org) { setHits(org.filter((e) => e.name.includes(term) || e.dept.includes(term)).slice(0, 30)); return; }
+      const { data } = await supabase.rpc('search_employees', { q: term });
       setHits(((data ?? []) as Companion[]).filter((e) => e.emp_no !== me.emp_no));
     }, 250);
     return () => clearTimeout(t);
   }, [q, me.emp_no]);
-  const has = (e: Companion) => list.some((c) => !c.external && c.emp_no === e.emp_no);
-  const toggle = (e: Companion) => setList((l) => (has(e) ? l.filter((c) => c.external || c.emp_no !== e.emp_no) : [...l, { emp_no: e.emp_no, name: e.name, dept: e.dept }]));
+  // 조직도 API에는 사번이 없어 부서와 이름으로 구분한다
+  const key = (c: Companion) => c.emp_no ?? `${c.dept}:${c.name}`;
+  const has = (e: Companion) => list.some((c) => !c.external && key(c) === key(e));
+  const toggle = (e: Companion) => setList((l) => (has(e) ? l.filter((c) => c.external || key(c) !== key(e)) : [...l, { emp_no: e.emp_no, name: e.name, dept: e.dept }]));
   const recentPeople = useMemo(() => {
     const m = new Map<string, Companion>();
-    for (const r of recent) for (const c of r.companions ?? []) if (!c.external && c.emp_no && c.emp_no !== me.emp_no && !m.has(c.emp_no)) m.set(c.emp_no, c);
+    for (const r of recent) for (const c of r.companions ?? []) if (!c.external && c.emp_no !== me.emp_no && !m.has(key(c))) m.set(key(c), c);
     return [...m.values()].filter((c) => !has(c)).slice(0, 3);
   }, [recent, list]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = list.length + 1;
@@ -210,7 +216,7 @@ export function AttendeesSheet({ me, value, total, recent, onPick, onClose }: {
       </div>
       <label className="inp" role="search" style={{ marginTop: 16, paddingRight: 4 }}>
         <span className="muted" style={{ display: 'flex' }}><Search {...I} /></span>
-        <input aria-label="이름 또는 사번" placeholder="이름 또는 사번" value={q} onChange={(e) => setQ(e.target.value)} style={bare} />
+        <input aria-label="이름 또는 부서" placeholder="이름 또는 부서" value={q} onChange={(e) => setQ(e.target.value)} style={bare} />
         {q && <button type="button" aria-label="검색어 지우기" style={{ ...iconBtn, color: 'var(--ink-3)', borderRadius: 9 }} onClick={() => setQ('')}><X {...I} /></button>}
       </label>
       {hits.length > 0 && (
@@ -264,10 +270,17 @@ export function AttendeesSheet({ me, value, total, recent, onPick, onClose }: {
 /* ---------- 프로젝트 ---------- */
 export function ProjectSheet({ value, recent, onPick, onClose }: { value: Proj; recent: Recent[]; onPick: (p: Proj) => void; onClose: () => void }) {
   const [rows, setRows] = useState<{ code: string; name: string }[]>([]);
-  useEffect(() => { supabase.from('projects').select('code, name').eq('active', true).order('code').then(({ data }) => setRows(data ?? [])); }, []);
   const [q, setQ] = useState('');
+  const [erp, setErp] = useState<{ code: string; name: string }[] | null>(null);
+  useEffect(() => { supabase.from('projects').select('code, name').eq('active', true).order('code').then(({ data }) => setRows(data ?? [])); }, []);
+  // ERP 프로젝트 검색 (2자부터). 안 되면 DB 목록에서 거른다
+  useEffect(() => {
+    const t = q.trim(); if (t.length < 2) { setErp(null); return; }
+    const h = setTimeout(() => erpProjects(t).then(setErp), 250);
+    return () => clearTimeout(h);
+  }, [q]);
   const [sel, setSel] = useState<Proj>(value);
-  const shown = rows.filter((r) => !q.trim() || (r.code + r.name).toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = erp ?? rows.filter((r) => !q.trim() || (r.code + r.name).toLowerCase().includes(q.trim().toLowerCase()));
   const recentRows = useMemo(() => {
     const codes = [...new Set(recent.map((r) => r.project_code).filter(Boolean))].slice(0, 2);
     return codes.map((c) => rows.find((r) => r.code === c)).filter((r): r is { code: string; name: string } => !!r);
@@ -288,7 +301,7 @@ export function ProjectSheet({ value, recent, onPick, onClose }: { value: Proj; 
     <Sheet title="프로젝트" onClose={onClose} tall>
       <label className="inp" role="search" style={{ marginTop: 12 }}>
         <span className="muted" style={{ display: 'flex' }}><Search {...I} /></span>
-        <input aria-label="코드 또는 이름" placeholder="코드 또는 이름" value={q} onChange={(e) => setQ(e.target.value)} style={bare} />
+        <input aria-label="코드 또는 이름" placeholder="프로젝트 번호나 이름 (2자 이상)" value={q} onChange={(e) => setQ(e.target.value)} style={bare} />
       </label>
       {recentRows.length > 0 && !q && (
         <>
@@ -296,7 +309,7 @@ export function ProjectSheet({ value, recent, onPick, onClose }: { value: Proj; 
           <ul role="listbox" aria-label="최근 프로젝트" style={{ listStyle: 'none', margin: '4px 0 0', padding: 0 }}>{recentRows.map(item)}</ul>
         </>
       )}
-      <div className="muted" style={{ marginTop: 20, fontSize: 14, lineHeight: '20px' }}>진행 중 프로젝트</div>
+      <div className="muted" style={{ marginTop: 20, fontSize: 14, lineHeight: '20px' }}>{erp ? `ERP 검색 결과 ${erp.length}건` : '진행 중 프로젝트'}</div>
       <ul role="listbox" aria-label="진행 중 프로젝트" style={{ listStyle: 'none', margin: '4px 0 0', padding: 0 }}>{shown.map(item)}</ul>
       <div style={{ marginTop: 'auto', paddingTop: 12 }}>
         <button type="button" className="btn btn-m pri" onClick={() => onPick(sel)}>{sel ? `${sel.code} ${sel.name} 선택` : '프로젝트 없이 두기'}</button>

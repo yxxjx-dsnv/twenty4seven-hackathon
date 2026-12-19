@@ -24,6 +24,8 @@ export default function App() {
             <Route path="/m/memory" element={p(() => import('./pages/m/Memory'))} />
             <Route path="/m/monthly" element={p(() => import('./pages/m/Monthly'))} />
             <Route path="/m/settings" element={p(() => import('./pages/m/Settings'))} />
+            <Route path="/m/install" element={p(() => import('./pages/m/Install'))} />
+            <Route path="/m/welcome" element={p(() => import('./pages/m/Welcome'))} />
             {/* 웹 사원 (pages/w) */}
             <Route path="/w" element={p(() => import('./pages/w/Records'))} />
             <Route path="/w/export" element={p(() => import('./pages/w/Export'))} />

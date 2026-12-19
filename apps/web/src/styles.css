@@ -150,3 +150,47 @@ a{text-decoration:none}
 @media (min-width: 600px){body:has(.mobile-frame){background:#D9DEE6}body:has(.mobile-frame.dark){background:#000}}
 input.inp,select.inp,textarea.inp{outline:none}
 input.inp:focus,select.inp:focus,textarea.inp:focus{border-color:var(--brand)}
+
+/* 모바일 홈: 카드 목록 */
+.t-page{padding:0 12px 24px;display:flex;flex-direction:column;gap:12px}
+.t-head{display:flex;align-items:center;gap:4px;height:64px;padding:8px 8px 0}
+.t-hbtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;color:var(--ink-2)}
+.t-hbtn:hover{background:var(--fill08)}
+.t-card{background:#FFFFFF;border-radius:24px;padding:8px 0}
+.root.dark .t-card{background:#1A1A1A}
+.t-row{display:flex;align-items:center;gap:14px;min-height:76px;padding:8px 20px;color:inherit}
+.t-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:var(--sel);color:var(--brand-ink)}
+.t-big{display:block;font-size:20px;line-height:28px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-sub{display:block;margin-top:2px;font-size:14px;line-height:20px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-name{display:block;font-size:16px;line-height:24px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.t-btn{flex:none;display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:10px;background:var(--fill08);color:var(--ink-2);font-size:15px;font-weight:600}
+.t-row:hover .t-btn{background:var(--fill12)}
+.t-x{position:absolute;top:-8px;right:-4px;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:50%;background:#FFFFFF;color:var(--ink-3);box-shadow:0 2px 8px var(--sh12);cursor:pointer}
+.root.dark .t-x{background:#262626}
+.t-links{display:flex;align-items:center;gap:16px;margin-top:4px;padding:14px 24px 10px;border-top:1px solid var(--line08);font-size:15px;line-height:22px}
+.t-links a{display:inline-flex;align-items:center;gap:6px;color:var(--ink-2)}
+.t-links i{width:1px;height:14px;background:var(--line16)}
+.t-links-3{justify-content:space-around}
+.t-title{display:flex;align-items:center;justify-content:space-between;padding:12px 20px 0;color:var(--ink-3)}
+.t-title h2{margin:0;font-size:18px;line-height:26px;font-weight:650;color:var(--ink)}
+
+/* 떠 있는 탭바 */
+.tabbar.pill{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:calc(min(100vw, 390px) - 24px);padding:6px;border-radius:28px;border:1px solid var(--line08);background:var(--glass);box-shadow:0 8px 24px var(--sh12);z-index:1000}
+.root:not(.dark) .tabbar.pill{background:rgba(255,255,255,.86)}
+.tabbar.pill .tab{border-radius:22px;padding:6px 0 4px}
+.tabbar.pill .tab[aria-current]{background:var(--fill08);color:var(--ink)}
+
+/* 지도 핀 */
+.mpin{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-family:inherit}
+.mpin b{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#FFFFFF;color:#003B90;font-size:14px;font-weight:650;box-shadow:inset 0 0 0 2px #003B90,0 2px 6px rgba(0,0,0,.2)}
+.mpin span{height:28px;display:inline-flex;align-items:center;padding:0 10px;border-radius:9px;background:#FFFFFF;color:#0B1F4D;font-size:13px;font-weight:500;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.mpin.on b{background:#003B90;color:#FFFFFF;box-shadow:0 0 0 3px #FFFFFF,0 4px 12px rgba(0,0,0,.3)}
+.mpin.on span{background:#003B90;color:#FFFFFF;font-weight:600}
+.root.dark .mpin b{background:#1F1F1F;color:#9DB8EC;box-shadow:inset 0 0 0 2px #6E96E3,0 2px 6px rgba(0,0,0,.5)}
+.root.dark .mpin span{background:#1F1F1F;color:#F5F5F5}
+.root.dark .mpin.on b,.root.dark .mpin.on span{background:#2F6FE0;color:#FFFFFF}
+.leaflet-container{font-family:inherit}
+.leaflet-control-attribution{font-size:10px}
+.osm-tiles{filter:grayscale(.55) contrast(.92) brightness(1.04)}
+.root.dark .osm-tiles{filter:invert(1) hue-rotate(180deg) grayscale(.6) brightness(.9) contrast(.9)}
+.t-links label{display:inline-flex;align-items:center;gap:6px;color:var(--ink-2)}

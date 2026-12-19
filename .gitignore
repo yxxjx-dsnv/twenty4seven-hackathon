@@ -30,4 +30,5 @@ supabase/.branches/
 
 # 공개 배너(인스케이프 홈페이지 이미지)는 앱 자산이라 예외
 !apps/web/public/*.jpg
+!apps/web/public/*.png
 apps/web/dist/

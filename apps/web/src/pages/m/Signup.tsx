@@ -57,7 +57,8 @@ export default function Signup() {
     try {
       await signUp(org.emp_no, name || org.name, email, pw);
       localStorage.setItem('t47-save-location', loc ? '1' : '0');
-      nav('/m');
+      localStorage.setItem('t47-onboard', 'pending');
+      nav('/m/welcome', { replace: true });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 

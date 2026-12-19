@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { NavLink, Navigate } from 'react-router';
-import { House, List, Settings } from 'lucide-react';
+import { Camera, ChartLine, House, List, Settings } from 'lucide-react';
 import { Root } from '../lib/theme';
 import { useSession } from '../lib/session';
 
@@ -10,12 +10,14 @@ export function MobileShell({ children, tab = true }: { children: ReactNode; tab
   if (loading) return null;
   if (!session) return <Navigate to="/m/login" replace />;
   return (
-    <Root className="mobile-frame" style={{ minHeight: '100vh', paddingBottom: tab ? 84 : 0 }}>
+    <Root className="mobile-frame" style={{ minHeight: '100vh', paddingBottom: tab ? 96 : 0 }}>
       {children}
       {tab && (
-        <nav className="tabbar" aria-label="탭" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 0, width: '100%', maxWidth: 390 }}>
+        <nav className="tabbar pill" aria-label="탭">
           <NavLink to="/m" end className="tab"><House size={20} strokeWidth={1.5} /><span>홈</span></NavLink>
           <NavLink to="/m/history" className="tab"><List size={20} strokeWidth={1.5} /><span>기록</span></NavLink>
+          <NavLink to="/m/new" className="tab"><Camera size={20} strokeWidth={1.5} /><span>찍기</span></NavLink>
+          <NavLink to="/m/spend" className="tab"><ChartLine size={20} strokeWidth={1.5} /><span>지출</span></NavLink>
           <NavLink to="/m/settings" className="tab"><Settings size={20} strokeWidth={1.5} /><span>설정</span></NavLink>
         </nav>
       )}

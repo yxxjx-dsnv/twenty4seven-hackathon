@@ -70,7 +70,8 @@ export default function Settings() {
 
         <Sec id="s5" title="기타">
           <ul className="panel" style={{ margin: 0, padding: '0 16px', listStyle: 'none' }}>
-            <li><Link to="/m/memory" style={{ ...li, borderBottom: '1px solid var(--line08)', color: 'inherit' }}><span style={{ color: 'var(--ink)' }}>지역별 추억</span><span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span></Link></li>
+            <li><Link to="/m/install" style={{ ...li, borderBottom: '1px solid var(--line08)', color: 'inherit' }}><span style={{ color: 'var(--ink)' }}>홈 화면에 추가</span><span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span></Link></li>
+            <li><Link to="/m/welcome" style={{ ...li, borderBottom: '1px solid var(--line08)', color: 'inherit' }}><span style={{ color: 'var(--ink)' }}>앱 사용법 다시 보기</span><span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span></Link></li>
             <li style={{ ...li, borderBottom: '1px solid var(--line08)' }}><span style={{ color: 'var(--ink)' }}>앱 버전</span><span className="mono muted" style={{ fontSize: 13, lineHeight: '20px' }}>1.0.0</span></li>
             <li><button type="button" onClick={async () => { await signOut(); nav('/m/login', { replace: true }); }} style={{ display: 'flex', alignItems: 'center', width: '100%', minHeight: 52, padding: '8px 0', border: 0, background: 'none', font: 'inherit', color: 'var(--danger-ink)', cursor: 'pointer' }}>로그아웃</button></li>
           </ul>

@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { useDark } from '../../lib/theme';
 import { ArrowUpDown, Calendar, Check, ChevronLeft, ChevronRight, List, Map as MapIcon, MapPin, Search, X } from 'lucide-react';
 import { MobileShell } from '../../layouts/MobileShell';
 import type { MobileReceipt } from '../../lib/supabase';
@@ -73,6 +76,15 @@ export default function History() {
             </Link>
           </section>
 
+          <Link to="/m/memory" className="panel" style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '12px 20px 0', padding: '14px 16px', color: 'inherit' }}>
+            <span className="t-ic" style={{ width: 40, height: 40 }}><MapPin {...I} /></span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontWeight: 600, color: 'var(--ink)' }}>지역별 추억</span>
+              <span className="muted" style={{ display: 'block', fontSize: 13, lineHeight: '18px' }}>{cities.length ? cities.map(shortCity).join(', ') : '다녀온 곳별로 모아 보기'}</span>
+            </span>
+            <span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span>
+          </Link>
+
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '24px 20px 0' }}>
             <div className="seg" role="tablist" aria-label="상태">
               <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>전체 {all.length}</button>
@@ -117,8 +129,9 @@ export default function History() {
   );
 }
 
-/* 지도 API 키 없이 위도와 경도를 평면에 그대로 찍는다.
-   ponytail: 단순 등장방형 투영, 지도 API 키가 생기면 카카오 지도로 바꾼다. */
+/* 실제 지도: Leaflet + OpenStreetMap 지도 조각 (API 키 없음, 출처 표기 필요). 다크 모드는 CSS 필터로 어둡게 */
+const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
 function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: React.ReactNode; onSearch: () => void; label: string }) {
   // 약 1km 단위로 같은 곳을 묶는다
   const groups = [...rows.filter((r) => r.lat != null && r.lng != null).reduce((mp, r) => {
@@ -129,39 +142,52 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
   }, new Map<string, { k: string; lat: number; lng: number; rows: MobileReceipt[] }>()).values()].map((g) => ({ ...g, lat: g.lat / g.rows.length, lng: g.lng / g.rows.length, total: sum(g.rows, 'expense_amount') }));
   const [sel, setSel] = useState<string | null>(null);
   const cur = groups.find((g) => g.k === sel) ?? [...groups].sort((a, b) => b.total - a.total)[0];
+  const [dark] = useDark();
+  const [el, setEl] = useState<HTMLDivElement | null>(null); // 로그인 확인 전엔 틀이 비어 있어 콜백 ref로 기다린다
+  const map = useRef<L.Map | null>(null);
+  const layer = useRef<L.LayerGroup | null>(null);
+  const key = groups.map((g) => g.k).join('|');
+  const [ready, setReady] = useState(0);
 
-  // 화면 영역: 가로 40~350, 세로 160~470
-  const lats = groups.map((g) => g.lat), lngs = groups.map((g) => g.lng);
-  const [la0, la1, ln0, ln1] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)];
-  const span = Math.max(la1 - la0, (ln1 - ln0) * 0.8, 0.02);
-  const cx = (ln0 + ln1) / 2, cy = (la0 + la1) / 2;
-  const X = (lng: number) => 195 + ((lng - cx) / span) * 0.8 * 290;
-  const Y = (lat: number) => 315 - ((lat - cy) / span) * 290;
+  useEffect(() => {
+    if (!el) return;
+    const m = L.map(el, { zoomControl: false, attributionControl: true });
+    L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; OpenStreetMap', className: 'osm-tiles' }).addTo(m);
+    layer.current = L.layerGroup().addTo(m);
+    map.current = m;
+    setReady((n) => n + 1);
+    return () => { m.remove(); map.current = null; };
+  }, [el, dark]);
+
+  useEffect(() => {
+    const m = map.current; if (!m || !layer.current) return;
+    if (!groups.length) { m.setView([37.5, 127.0], 11); return; }
+    const b = L.latLngBounds(groups.map((g) => [g.lat, g.lng] as [number, number]));
+    // 위 검색칸과 아래 시트를 피해서 맞춘다
+    m.fitBounds(b, { paddingTopLeft: [40, 150], paddingBottomRight: [40, 300], maxZoom: 15 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ready]);
+
+  useEffect(() => {
+    const lg = layer.current; if (!lg) return;
+    lg.clearLayers();
+    for (const g of groups) {
+      const on = g.k === cur?.k;
+      const html = `<div class="mpin${on ? ' on' : ''}"><b>${g.rows.length}</b><span>${esc(placeName(g.rows[0]))} ${won(g.total)}원</span></div>`;
+      L.marker([g.lat, g.lng], { icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [15, 15] }), zIndexOffset: on ? 1000 : 0, keyboard: true, title: placeName(g.rows[0]) })
+        .on('click', () => setSel(g.k)).addTo(lg);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, cur?.k, ready]);
 
   const cityRows = cur ? rows.filter((r) => r.city && r.city === cur.rows[0].city) : [];
   const days = cityRows.length ? new Set(cityRows.map((r) => r.used_at)).size : 0;
-  const placeName = (r: MobileReceipt) => r.place_name || r.merchant_name_ko || r.merchant;
-
   return (
     <MobileShell>
-      <div style={{ position: 'relative', height: 'calc(100vh - 84px)', minHeight: 640, overflow: 'hidden' }}>
-        <svg aria-hidden="true" width="100%" height="100%" style={{ position: 'absolute', inset: 0, display: 'block' }}>
-          <defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" style={{ fill: 'none', stroke: 'var(--line08)', strokeWidth: 1 }} /></pattern></defs>
-          <rect width="100%" height="100%" style={{ fill: 'var(--modal)' }} />
-          <rect width="100%" height="100%" style={{ fill: 'url(#grid)' }} />
-        </svg>
+      <div style={{ position: 'relative', height: '100vh', minHeight: 640, marginBottom: -96, overflow: 'hidden' }}>
+        <div ref={setEl} aria-label="사용 위치 지도" style={{ position: 'absolute', inset: 0, zIndex: 0, background: 'var(--modal)' }} />
 
-        {groups.map((g) => {
-          const on = g.k === cur?.k, x = X(g.lng), y = Y(g.lat), r = on ? 16 : 14;
-          return (
-            <div key={g.k}>
-              <button type="button" aria-current={on || undefined} aria-label={`${placeName(g.rows[0])} ${won(g.total)}원 ${g.rows.length}건`} onClick={() => setSel(g.k)} style={{ position: 'absolute', left: x - r, top: y - r, width: r * 2, height: r * 2, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, border: 0, borderRadius: '50%', cursor: 'pointer', fontSize: 14, lineHeight: '20px', fontWeight: 600, ...(on ? { background: 'var(--brand)', color: '#FFFFFF', boxShadow: '0 0 0 3px var(--modal), 0 4px 12px var(--sh24)', zIndex: 2 } : { background: 'var(--modal)', color: 'var(--brand-ink)', boxShadow: 'inset 0 0 0 2px var(--brand-line), 0 2px 6px var(--sh16)' }) }}>{g.rows.length}</button>
-              <span aria-hidden="true" style={{ position: 'absolute', top: y - 14, ...(x > 230 ? { right: `calc(100% - ${x - r - 6}px)` } : { left: x + r + 6 }), display: 'inline-flex', alignItems: 'center', gap: 8, height: 28, padding: '0 10px', borderRadius: 9, whiteSpace: 'nowrap', fontSize: 13, lineHeight: '18px', zIndex: on ? 2 : 1, ...(on ? { background: 'var(--brand)', color: '#FFFFFF', fontWeight: 600, boxShadow: '0 4px 12px var(--sh24)' } : { background: 'var(--modal)', color: 'var(--ink)', fontWeight: 500, boxShadow: '0 2px 6px var(--sh16)' }) }}><span>{placeName(g.rows[0])}</span><span>{won(g.total)}원</span></span>
-            </div>
-          );
-        })}
-
-        <div style={{ position: 'absolute', left: 0, right: 0, top: 44, display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 20px 0', zIndex: 3 }}>
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 44, display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 20px 0', zIndex: 500 }}>
           <button type="button" className="inp" role="search" onClick={onSearch} style={{ height: 48, background: 'var(--modal)', borderColor: 'var(--line08)', boxShadow: '0 4px 12px var(--sh12)', color: 'var(--ink-3)', cursor: 'text' }}><Search {...I} /><span>지역이나 가게 검색</span></button>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             {seg}
@@ -170,7 +196,7 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
         </div>
 
         {cur ? (
-          <section className="sheet" aria-labelledby="mem-t" style={{ padding: '8px 20px 20px', zIndex: 3 }}>
+          <section className="sheet" aria-labelledby="mem-t" style={{ padding: '8px 20px 112px', zIndex: 500 }}>
             <div className="grab" />
             <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: '18px' }}>{cur.rows[0].city ?? '지역 미상'}</p>
             <h2 id="mem-t" className="ttl" style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px' }}>{cur.rows[0].city ? `${shortCity(cur.rows[0].city)}에서의 ${days}일` : placeName(cur.rows[0])}</h2>
@@ -181,9 +207,12 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
             <Link to={`/m/memory${cur.rows[0].city ? `?city=${encodeURIComponent(cur.rows[0].city)}` : ''}`} className="btn btn-m pri" style={{ marginTop: 16 }}>모아보기</Link>
           </section>
         ) : (
-          <section className="sheet" style={{ padding: '8px 20px 24px', zIndex: 3 }}><div className="grab" /><p className="muted" style={{ margin: 0, textAlign: 'center' }}>위치가 저장된 기록이 없어요</p></section>
+          <section className="sheet" style={{ padding: '8px 20px 112px', zIndex: 500 }}><div className="grab" /><p className="muted" style={{ margin: 0, textAlign: 'center' }}>위치가 저장된 기록이 없어요</p></section>
         )}
       </div>
     </MobileShell>
   );
 }
+
+const placeName = (r: MobileReceipt) => r.place_name || r.merchant_name_ko || r.merchant;
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

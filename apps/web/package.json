@@ -11,6 +11,8 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",
     "@t47/core": "workspace:*",
+    "@types/leaflet": "^1.9.23",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.94.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { takeHandFile } from '../../lib/handoff';
+import { erpVehicles, type Vehicle } from '../../lib/erp';
 import { Link, useNavigate } from 'react-router';
 import { Camera, Check, ChevronLeft, ChevronRight, Image, PenLine, RotateCcw, X } from 'lucide-react';
 import { formatBizNo, isValidBizNo, normalizeBizNo } from '@t47/core';
@@ -86,6 +88,9 @@ function Register() {
   const [acct, setAcct] = useState<Acct>(null);
   const [companions, setCompanions] = useState<Companion[]>([]);
   const [project, setProject] = useState<Proj>(null);
+  const [vehicle, setVehicle] = useState('');
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  useEffect(() => { erpVehicles().then((v) => setVehicles(v ?? [])); }, []);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [dups, setDups] = useState<DupHit[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -96,6 +101,8 @@ function Register() {
       .then(({ data }) => setRecent((data ?? []) as Recent[]));
   }, []);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  // 홈의 찍기나 앨범 버튼에서 바로 고른 사진이면 촬영 화면 없이 읽기부터
+  useEffect(() => { const x = takeHandFile(); if (x) pick(x); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const r = res?.receipts[0] ?? null;
   const foreign = f.currency !== 'KRW';
@@ -117,7 +124,7 @@ function Register() {
   function reset() {
     run.current++;
     setFile(null); setUrl(null); setHashes(null); setRes(null); setErr(null); setF(EMPTY); setTouched(new Set());
-    setMemo(''); setAcct(null); setCompanions([]); setProject(null); setDups(null); setSaved(null); setSheets([]); setStep('camera');
+    setMemo(''); setAcct(null); setCompanions([]); setProject(null); setVehicle(''); setDups(null); setSaved(null); setSheets([]); setStep('camera');
   }
 
   async function pick(file: File) {
@@ -176,7 +183,8 @@ function Register() {
         currency: f.currency, country: r?.country || (foreign ? null : 'KR'), items: foreign ? r?.items ?? [] : [],
         approval_no: f.approval.trim() || null, merchant_address: r?.merchantAddress ?? null, city: r?.city ?? null,
         lat: pos?.lat ?? null, lng: pos?.lng ?? null,
-        account: acct?.account ?? null, sub_account: acct?.sub ?? null, purpose: memo.trim() || null, project_code: project?.code ?? null, companions,
+        account: acct?.account ?? null, sub_account: acct?.sub ?? null, purpose: memo.trim() || null, project_code: project?.code ?? null, project_name: project?.name ?? null, companions,
+        vehicle: carCost(acct?.sub) && vehicle ? vehicle : null,
         image_path, image_hash: hashes?.sha ?? null, image_phash: hashes?.ph ?? null,
         ai_provider: res?.provider ?? null, ai_checks: [...(r?.checks ?? []), ...dupNote], ocr: r ?? null,
         confirmed_at: new Date().toISOString(),
@@ -263,7 +271,7 @@ function Register() {
   );
   else if (step === 'confirm') body = (
     <Confirm f={f} set={set} bad={bad} flags={flags} r={r} count={res?.receipts.length ?? 0} url={url} foreign={foreign}
-      calcShown={calcShown} sum={sum} calcOk={calcOk} expense={expense} dups={dups} me={me} companions={companions} acct={acct} project={project}
+      calcShown={calcShown} sum={sum} calcOk={calcOk} expense={expense} dups={dups} me={me} companions={companions} acct={acct} project={project} vehicle={vehicle} setVehicle={setVehicle} vehicles={vehicles}
       memo={memo} setMemo={setMemo} blocker={blocker} saving={saving} err={err}
       onClose={() => nav('/m')} onRetake={reset} onSheet={push} onSave={() => save(false)} />
   );
@@ -332,7 +340,7 @@ const hint: CSSProperties = { marginTop: 8, display: 'flex', alignItems: 'center
 
 function Confirm(p: {
   f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; bad: (k: string) => boolean; flags: Set<string>; r: RecognizedReceipt | null; count: number; url: string | null; foreign: boolean;
-  calcShown: boolean; sum: number; calcOk: boolean; expense: number | null; dups: DupHit[] | null; me: { name: string }; companions: Companion[]; acct: Acct; project: Proj;
+  calcShown: boolean; sum: number; calcOk: boolean; expense: number | null; dups: DupHit[] | null; me: { name: string }; companions: Companion[]; acct: Acct; project: Proj; vehicle: string; setVehicle: (v: string) => void; vehicles: Vehicle[];
   memo: string; setMemo: (s: string) => void; blocker: string | null; saving: boolean; err: string | null;
   onClose: () => void; onRetake: () => void; onSheet: (k: SheetKey) => void; onSave: () => void;
 }) {
@@ -489,6 +497,15 @@ function Confirm(p: {
               <span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span>
             </button>
           </div>
+          {carCost(p.acct?.sub) && (
+            <div style={{ marginTop: 20 }}>
+              <label className="lbl" htmlFor="f-car">법인차량</label>
+              <select id="f-car" className="inp" value={p.vehicle} onChange={(e) => p.setVehicle(e.target.value)} style={{ marginTop: 8 }}>
+                <option value="">개인 차량 또는 해당 없음</option>
+                {p.vehicles.map((v) => <option key={v.plate_number} value={v.plate_number}>{v.plate_number} {v.manufacturer} {v.model}</option>)}
+              </select>
+            </div>
+          )}
           <div style={{ marginTop: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <label className="lbl" htmlFor="f-memo">메모</label>
@@ -556,3 +573,6 @@ function Done(p: { f: Form; url: string | null; expense: number | null; calcShow
     </div>
   );
 }
+
+/** 차량 비용 세목이면 법인차량을 고른다 */
+const carCost = (sub?: string | null) => !!sub && /유류|주차|통행/.test(sub);

@@ -72,6 +72,8 @@ export interface ReceiptFields {
   country: string; // KR, JP, US ...
   currency: string; // KRW, JPY, USD ...
   bizNo: string | null;
+  bizNoPrinted: boolean; // 사업자등록번호가 인쇄돼 있음 (없으면 매입세액 공제 불가)
+  splitPayments: Array<{ amount: number; taxableSupply: number | null; vat: number | null }>; // 분할결제: 결제수단별 금액 (아니면 빈 배열)
   total: number | null; // 결제금액(합계, 원화). 해외 영수증에 원화가 없으면 null
   foreignTotal: number | null; // 외화 합계 (해외 영수증)
   taxableSupply: number | null; // 과세 공급가액(과세물품가액)

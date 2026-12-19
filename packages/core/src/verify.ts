@@ -24,23 +24,38 @@ const foreignLabel = (r: Receipt) => `외화 영수증(${r.currency} ${r.foreign
 /** 원문 상호와 한국어 표기 중 더 비슷한 쪽. */
 const msim = (r: Receipt, p: Payment) => Math.max(merchantSimilarity(r.merchantName, p.merchant), merchantSimilarity(r.merchantNameKo, p.merchant));
 
-/** 영수증의 실제 부가세: 인쇄값, 구분 없음이면 0, 판독 불가면 null. */
+/** 부가세를 공제받을 수 없는 이유 (공제 가능하면 null). */
+export function noDeductReason(r: Receipt): string | null {
+  if (isForeign(r)) return `${foreignLabel(r)}이라 부가세 공제 대상 아님`;
+  if (r.vatStatus === 'not_shown') return '영수증에 부가세 구분이 없어(간이과세·면세 등) 공제 대상 아님';
+  if (r.vatStatus === 'printed' && !r.bizNoPrinted) return '영수증에 공급자 사업자등록번호가 없어(카드 승인내역 화면 등) 매입세액 공제 대상 아님';
+  return null;
+}
+
+/** 공제받을 부가세: 인쇄값, 공제 불가면 0, 판독 불가면 null. */
 export function effectiveVat(r: Receipt): number | null {
+  if (noDeductReason(r)) return 0;
   if (r.vatStatus === 'printed') return r.vat;
-  if (r.vatStatus === 'not_shown') return 0;
   return null;
 }
 
 /** 영수증의 과세 공급가액. 인쇄값 우선, 없으면 합계에서 역산(면세·기타를 알 때만). */
 export function effectiveSupply(r: Receipt): { value: number | null; derived: boolean } {
-  if (r.vatStatus === 'not_shown') return { value: 0, derived: false };
+  if (noDeductReason(r)) return { value: 0, derived: false };
   if (r.vatStatus !== 'printed' || r.vat == null) return { value: null, derived: false };
   if (r.taxableSupply != null) return { value: r.taxableSupply, derived: false };
   if (r.total == null) return { value: null, derived: false };
   return { value: r.total - r.vat - (r.exempt ?? 0) - (r.other ?? 0), derived: true };
 }
 
+/** 분할결제 영수증은 이 결제(카드) 금액에 해당하는 부분만 본다. */
+function part(r: Receipt, p: Payment): Receipt {
+  const s = r.total === p.total ? null : r.splitPayments.find((x) => x.amount === p.total);
+  return s ? { ...r, total: s.amount, taxableSupply: s.taxableSupply, vat: s.vat, exempt: null, other: null, otherNote: null } : r;
+}
+
 function score(r: Receipt, p: Payment): number {
+  r = part(r, p);
   const amt = r.total != null && r.total === p.total;
   const date = r.payDate != null && p.date != null && r.payDate === p.date;
   const biz = !!r.bizNo && !!p.bizNo && r.bizNo === p.bizNo;
@@ -51,6 +66,7 @@ function score(r: Receipt, p: Payment): number {
 
 /** 후보 안내용 느슨한 점수 (금액·날짜·상호 중 하나라도 맞으면 후보). */
 function looseScore(r: Receipt, p: Payment): number {
+  r = part(r, p);
   return (r.total === p.total ? 2 : 0) + (r.payDate && r.payDate === p.date ? 2 : 0) + msim(r, p);
 }
 
@@ -86,8 +102,9 @@ function compare(r: Receipt, p: Payment): FieldCompare[] {
   const vat = effectiveVat(r);
   const sup = effectiveSupply(r);
   if (p.vatRow) {
-    out.push(cmpAmount('과세 공급가액', p.supply, sup.value, sup.derived ? '영수증 합계에서 역산' : r.vatStatus === 'not_shown' ? '영수증에 부가세 구분 없음' : undefined));
-    out.push(cmpAmount('부가세', p.vat, vat, r.vatStatus === 'not_shown' ? '영수증에 부가세 구분 없음' : undefined));
+    const nd = noDeductReason(r) ?? undefined;
+    out.push(cmpAmount('과세 공급가액', p.supply, sup.value, sup.derived ? '영수증 합계에서 역산' : nd));
+    out.push(cmpAmount('부가세', p.vat, vat, nd));
   } else {
     const note = vat ? `전표에 부가세 행 없음 (영수증 부가세 ${won(vat)}, 불공제 처리로 보임)` : '면세·불공제 결제 (전표에 부가세 행 없음)';
     out.push({ field: '과세 공급가액', erp: null, receipt: sup.value, result: '해당 없음', note });
@@ -107,12 +124,12 @@ function recommend(r: Receipt, p: Payment, where: string): Correction[] {
   if (p.vatRow) {
     if (vat == null) return []; // 부가세를 읽지 못하면 금액 배분을 권장하지 않는다
     const expQ = total - vat;
-    const noVat = isForeign(r) ? `${where}는 ${foreignLabel(r)}이라 부가세 공제 대상 아님` : `${where}에 부가세 구분이 없어 공제 대상 아님`;
-    if (expQ !== p.expense.debit) out.push(correction(p.expense, 'Q', p.expense.debit, expQ, isForeign(r) ? `${foreignLabel(r)} 전액 비용 처리` : `${where}의 합계 ${won(total)} - 부가세 ${won(vat)}`));
-    if (vat !== p.vatRow.debit) out.push(correction(p.vatRow, 'Q', p.vatRow.debit, vat, r.vatStatus === 'not_shown' ? noVat : `${where}의 부가세`));
+    const nd = noDeductReason(r);
+    if (expQ !== p.expense.debit) out.push(correction(p.expense, 'Q', p.expense.debit, expQ, nd ? `${where}: ${nd}, 전액 비용 처리` : `${where}의 합계 ${won(total)} - 부가세 ${won(vat)}`));
+    if (vat !== p.vatRow.debit) out.push(correction(p.vatRow, 'Q', p.vatRow.debit, vat, nd ? `${where}: ${nd}` : `${where}의 부가세`));
     if (sup != null && sup !== p.supply) {
-      const label = isForeign(r) ? '외화 영수증(과세 공급가액 없음)' : r.vatStatus === 'not_shown' ? '부가세 구분 없음' : r.taxableSupply != null ? '과세물품가액' : '합계에서 역산한 과세 공급가액';
-      out.push(correction(p.vatRow, 'P', p.supply, sup, `${where}의 ${label}`));
+      const label = r.taxableSupply != null ? '과세물품가액' : '합계에서 역산한 과세 공급가액';
+      out.push(correction(p.vatRow, 'P', p.supply, sup, nd ? `${where}: ${nd}` : `${where}의 ${label}`));
     }
   } else if (total !== p.expense.debit) {
     out.push(correction(p.expense, 'Q', p.expense.debit, total, `${where}의 합계`));
@@ -129,8 +146,9 @@ function explain(r: Receipt, p: Payment, cmp: FieldCompare[], fixes: Correction[
   if (total.result === '불일치') parts.push(`전표 금액이 영수증보다 ${won(Math.abs(total.diff!))} ${total.diff! > 0 ? '큽니다' : '작습니다'}.`);
   if (r.other) parts.push(`영수증의 ${r.otherNote ?? '기타 금액'}(${won(r.other)})은 비용에는 포함되지만 과세 공급가액에는 들어가지 않습니다.`);
   if (r.exempt) parts.push(`면세물품 ${won(r.exempt)}은 과세 공급가액에서 제외됩니다.`);
+  const nd = noDeductReason(r);
   if (isForeign(r)) parts.push(`${foreignLabel(r)}이라 국내 부가세 공제 대상이 아니며 전액을 비용으로 처리합니다.`);
-  else if (r.vatStatus === 'not_shown' && p.vatRow && p.vat) parts.push('영수증에 부가세 구분이 없어(간이과세·면세 등) 부가세 공제 대상이 아닙니다.');
+  else if (nd && p.vatRow && p.vat) parts.push(`${nd}이라 전액을 비용으로 처리합니다.`);
   for (const c of cmp) if (c.field !== '결제금액' && c.result !== '일치' && c.result !== '해당 없음' && !amounts.includes(c)) parts.push(`${c.field}: ${c.note ?? c.result}.`);
   if (fixes.length) {
     parts.push(`${where}을 근거로 ` + fixes.map((f) => `전표행번호 ${f.rowNo}의 ${f.columnName}를 ${won(f.recommended)}으로`).join(', ') + ' 권장합니다.');
@@ -200,12 +218,13 @@ export function verify(vouchers: Voucher[], receipts: Receipt[]): VerifyResult {
       usedR.add(r.id);
       usedP.add(p.id);
       const where = `${locationLabel(r.location)}`;
-      const cmp = compare(r, p);
-      const fixes = ambiguous ? [] : recommend(r, p, where);
+      const rp = part(r, p);
+      const cmp = compare(rp, p);
+      const fixes = ambiguous ? [] : recommend(rp, p, where);
       const hasMismatch = cmp.some((c) => c.result === '불일치');
       const needsCheck = cmp.some((c) => c.result === '확인 필요') || r.checks.length > 0;
       const verdict: Verdict = ambiguous ? '확인 필요' : hasMismatch ? '불일치' : needsCheck ? '확인 필요' : '일치';
-      let reason = verdict === '일치' ? '결제일·거래처·결제금액·과세 공급가액·부가세가 모두 일치합니다.' : explain(r, p, cmp, fixes, where);
+      let reason = verdict === '일치' ? '결제일·거래처·결제금액·과세 공급가액·부가세가 모두 일치합니다.' : explain(rp, p, cmp, fixes, where);
       if (ambiguous) reason = `금액·날짜가 같은 후보가 여러 건이라 거래를 특정하기 어렵습니다(${[p, ...rivals.map((x) => x.p)].map((x) => x.id).join(', ')}). ` + reason;
       if (r.checks.length) reason += ` 판독 검증: ${r.checks.join('; ')}.`;
       if (r.readNotes.length) reason += ` 판독 메모: ${r.readNotes.join('; ')}.`;

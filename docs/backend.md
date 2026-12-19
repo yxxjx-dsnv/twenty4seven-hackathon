@@ -73,7 +73,7 @@ ponytail: 사번 소유 확인(본인 인증)은 없다. 실제 조직도 API가
     "payDate": "2026-11-24", "payTime": "19:02",
     "merchantName": "세븐일레븐 마산해안로점", "merchantNameKo": null,
     "merchantAddress": "경남 창원시 마산합포구 …", "city": "창원시", "country": "KR", "currency": "KRW",
-    "bizNo": "1208800767",
+    "bizNo": "1208800767", "bizNoPrinted": true,   // false = 카드사 앱 승인내역처럼 사업자번호가 없음 → 부가세 불공제
     "total": 8200, "foreignTotal": null,
     "taxableSupply": 7364, "vat": 736, "vatStatus": "printed",   // printed | not_shown(부가세 구분 없음) | unreadable
     "exempt": null, "other": 100, "otherNote": "봉투 100원",

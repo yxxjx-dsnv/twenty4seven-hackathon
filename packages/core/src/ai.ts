@@ -13,6 +13,7 @@ export interface Reply {
   text: string;
   provider: string;
   bbox(b: Box, img: ImageInput): Box;
+  usage?: { input: number; output: number }; // 토큰 사용량 (비용 추정용)
 }
 
 export interface Caller {
@@ -23,7 +24,15 @@ export interface Caller {
 
 /** Anthropic SDK 클라이언트(런타임마다 import 방식이 달라 주입받는다). */
 export interface AnthropicLike {
-  beta: { messages: { create(req: never): Promise<{ content: Array<{ type: string; text?: string }>; stop_reason?: string | null }> } };
+  beta: {
+    messages: {
+      create(req: never): Promise<{
+        content: Array<{ type: string; text?: string }>;
+        stop_reason?: string | null;
+        usage?: { input_tokens: number; output_tokens: number };
+      }>;
+    };
+  };
 }
 
 export function claudeCaller(client: AnthropicLike, model = RECEIPT_MODEL): Caller {
@@ -34,7 +43,8 @@ export function claudeCaller(client: AnthropicLike, model = RECEIPT_MODEL): Call
       const res = await client.beta.messages.create({ ...buildRequest(img, feedback), model } as never);
       if (res.stop_reason === 'refusal') throw new Error('모델이 요청을 거절했습니다');
       const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-      return { text, provider: name, bbox: (b, i) => (i.width && i.height ? scaleBbox(b, i.width, i.height) : b) };
+      const usage = res.usage && { input: res.usage.input_tokens, output: res.usage.output_tokens };
+      return { text, provider: name, usage, bbox: (b, i) => (i.width && i.height ? scaleBbox(b, i.width, i.height) : b) };
     },
   };
 }
@@ -115,8 +125,9 @@ export function openAiCompatCaller(o: OpenAiCompatOptions): Caller {
           res = await post(body);
         }
         if (!res.ok) throw new Error(`${o.name ?? 'LLM'} 오류 ${res.status}: ${(await res.text()).slice(0, 200)}`);
-        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        return { text: json.choices?.[0]?.message?.content ?? '', provider: name, bbox: clampBox };
+        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens: number; completion_tokens: number } };
+        const usage = json.usage && { input: json.usage.prompt_tokens, output: json.usage.completion_tokens };
+        return { text: json.choices?.[0]?.message?.content ?? '', provider: name, usage, bbox: clampBox };
       }),
   };
 }

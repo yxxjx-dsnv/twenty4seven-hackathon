@@ -9,6 +9,8 @@ export const RECEIPT_MODEL = 'claude-opus-5-5';
 const int = { anyOf: [{ type: 'integer' }, { type: 'null' }] };
 const str = { anyOf: [{ type: 'string' }, { type: 'null' }] };
 const num = { anyOf: [{ type: 'number' }, { type: 'null' }] };
+// 구조화 출력은 null 허용(anyOf) 칸이 16개까지다. 글자 칸은 null 대신 빈 문자열("")로 받고 normalizeRaw에서 null로 바꾼다.
+const text = { type: 'string' };
 
 export const RECEIPT_SCHEMA = {
   type: 'object',
@@ -21,8 +23,8 @@ export const RECEIPT_SCHEMA = {
         type: 'object',
         additionalProperties: false,
         required: [
-          'bbox', 'payDate', 'payTime', 'merchantName', 'merchantNameKo', 'merchantAddress', 'city', 'country', 'currency', 'bizNo',
-          'total', 'foreignTotal', 'taxableSupply', 'vat', 'vatStatus', 'exempt', 'other', 'otherNote', 'approvalNo', 'receiptType',
+          'bbox', 'payDate', 'payTime', 'merchantName', 'merchantNameKo', 'merchantAddress', 'city', 'country', 'currency', 'bizNo', 'bizNoPrinted',
+          'total', 'foreignTotal', 'taxableSupply', 'vat', 'vatStatus', 'exempt', 'other', 'otherNote', 'approvalNo', 'receiptType', 'splitPayments',
           'cancelled', 'items', 'readNotes',
         ],
         properties: {
@@ -33,14 +35,15 @@ export const RECEIPT_SCHEMA = {
             properties: { x: { type: 'integer' }, y: { type: 'integer' }, w: { type: 'integer' }, h: { type: 'integer' } },
           },
           payDate: str,
-          payTime: str,
+          payTime: text,
           merchantName: str,
-          merchantNameKo: str,
-          merchantAddress: str,
-          city: str,
+          merchantNameKo: text,
+          merchantAddress: text,
+          city: text,
           country: { type: 'string' },
           currency: { type: 'string' },
           bizNo: str,
+          bizNoPrinted: { type: 'boolean' },
           total: int,
           foreignTotal: num,
           taxableSupply: int,
@@ -48,17 +51,26 @@ export const RECEIPT_SCHEMA = {
           vatStatus: { type: 'string', enum: ['printed', 'not_shown', 'unreadable'] },
           exempt: int,
           other: int,
-          otherNote: str,
-          approvalNo: str,
-          receiptType: str,
+          otherNote: text,
+          approvalNo: text,
+          receiptType: text,
           cancelled: { type: 'boolean' },
+          splitPayments: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['amount', 'taxableSupply', 'vat'],
+              properties: { amount: { type: 'integer' }, taxableSupply: int, vat: int },
+            },
+          },
           items: {
             type: 'array',
             items: {
               type: 'object',
               additionalProperties: false,
               required: ['name', 'nameKo', 'amount'],
-              properties: { name: { type: 'string' }, nameKo: str, amount: num },
+              properties: { name: text, nameKo: text, amount: num },
             },
           },
           readNotes: { type: 'array', items: { type: 'string' } },
@@ -76,13 +88,15 @@ export const SYSTEM_PROMPT = `당신은 한국 법인카드 영수증 판독기�
 - bbox: 영수증이 차지하는 영역을 이 이미지의 픽셀 좌표 (x, y, w, h)로 줍니다. 원점은 왼쪽 위입니다.
 - 카드번호, 카드 소유자, 손글씨로 적힌 사람 이름은 절대 적지 않습니다.
 - 금액은 원 단위 정수입니다. 쉼표와 '원'은 빼고 적습니다.
-- 읽을 수 없는 값은 추측하지 말고 null로 두고, readNotes에 이유를 한국어로 적습니다(예: "부가세 부분 흐림"). 읽지 못한 값을 0으로 채우지 않습니다.
-- payDate: 거래일(승인일) YYYY-MM-DD. payTime: HH:MM (없으면 null).
+- 글자 칸(payTime, merchantNameKo, merchantAddress, city, otherNote, approvalNo, receiptType, items.nameKo)은 값이 없으면 빈 문자열 ""로 둡니다.
+- 읽을 수 없는 값은 추측하지 말고 null(글자 칸은 "")로 두고, readNotes에 이유를 한국어로 적습니다(예: "부가세 부분 흐림"). 읽지 못한 값을 0으로 채우지 않습니다.
+- payDate: 거래일(승인일) YYYY-MM-DD. payTime: HH:MM (없으면 "").
 - merchantName: 가맹점(상호)명. 지점명이 있으면 포함합니다(예: "세븐일레븐 마산해안로점").
-- merchantAddress: 영수증에 인쇄된 가맹점 주소(없으면 null).
-- city: 주소의 시 단위 지역. 특별시·광역시·특별자치시는 그대로(예: "서울특별시", "부산광역시"), 도 아래는 시·군(예: "창원시", "수원시", "양평군"). 해외는 도시 이름을 한국어로(예: "도쿄"). 주소가 없으면 상호·전화번호로 확실할 때만 적고 아니면 null.
+- merchantAddress: 영수증에 인쇄된 가맹점 주소(없으면 "").
+- city: 주소의 시 단위 지역. 특별시·광역시·특별자치시는 그대로(예: "서울특별시", "부산광역시"), 도 아래는 시·군(예: "창원시", "수원시", "양평군"). 해외는 도시 이름을 한국어로(예: "도쿄"). 주소가 없으면 상호·전화번호로 확실할 때만 적고 아니면 "".
 - country: 나라 코드 2자리(한국 "KR", 일본 "JP", 미국 "US" 등). currency: 결제 통화 코드(원화 "KRW", 엔 "JPY", 달러 "USD" 등).
 - bizNo: 가맹점 사업자등록번호 10자리 숫자만 (하이픈 제외). 가맹점번호, 단말번호, 승인번호, 전화번호와 혼동하지 않습니다.
+- bizNoPrinted: 영수증에 가맹점(공급자) 사업자등록번호가 인쇄돼 있으면 true(흐려서 읽지 못해도 true). 카드사 앱 승인내역 화면처럼 사업자등록번호 자체가 없으면 false.
 - total: 실제 결제된 합계 금액(결제금액, 합계, 승인금액)을 원화 정수로. 해외 영수증에 원화 금액이 인쇄돼 있지 않으면 null.
 - foreignTotal: 해외(외화) 영수증의 합계를 그 통화 금액 그대로(소수 허용, 예: 12.5). 원화 영수증이면 null.
 - taxableSupply: 과세 공급가액. 영수증에 "과세물품가액", "공급가액", "부가세물품가액", "과세금액"으로 인쇄된 값을 그대로 적습니다. 인쇄돼 있지 않으면 null입니다(계산해서 채우지 않습니다).
@@ -91,11 +105,12 @@ export const SYSTEM_PROMPT = `당신은 한국 법인카드 영수증 판독기�
   - not_shown: 영수증에 부가세 구분 자체가 없음(간이과세자, 면세 전용 영수증, 택시·통행료 등 합계만 있는 영수증). vat는 null.
   - unreadable: 부가세 칸은 있으나 읽을 수 없음. vat는 null.
 - exempt: "면세물품가액", "면세금액"이 인쇄돼 있으면 그 값, 없으면 null.
+- splitPayments: 한 영수증을 여러 결제수단(카드 2장, 카드+현금·포인트 등)으로 나눠 낸 분할결제면 결제수단별 금액을 적습니다(결제수단별 과세 공급가액·부가세가 인쇄돼 있으면 함께, 없으면 null). 이때도 total은 영수증 전체 합계입니다. 분할결제가 아니면 빈 배열.
 - other: 과세 공급가액·부가세·면세 어디에도 들어가지 않고 합계에 더해진 금액(예: "봉투금액 100", 봉사료). 없으면 null. otherNote에 무엇인지 짧게 적습니다(예: "봉투 100원").
 - approvalNo: 카드 승인번호(있으면). receiptType: 카드영수증, 현금영수증, 간이영수증, 택시, 통행료, 주차, 전자영수증 등 짧게.
 - cancelled: 승인취소·반품 영수증이면 true.
 - 해외 영수증(currency가 KRW가 아님): 국내 부가세 공제 대상이 아니므로 vatStatus는 "not_shown", vat·taxableSupply는 null로 둡니다(현지 세금은 readNotes에 적음). merchantNameKo에 상호의 한국어 표기(번역 또는 소리 나는 대로)를, items에 품목마다 원문 name, 한국어 번역 nameKo, 금액 amount(그 통화 금액)를 적습니다.
-- 국내 영수증은 merchantNameKo는 null, items는 빈 배열로 둡니다.
+- 국내 영수증은 merchantNameKo는 "", items는 빈 배열로 둡니다.
 - 합계가 맞는지 스스로 확인합니다: taxableSupply + vat + exempt + other = total (인쇄된 값 기준). 맞지 않으면 다시 읽고, 영수증 자체가 그렇게 인쇄돼 있으면 인쇄된 값을 유지하고 readNotes에 적습니다.`;
 
 export interface ImageInput {
@@ -155,14 +170,15 @@ export function normalizeRaw(raw: RawReceipt): ReceiptFields & { bbox: Box } {
   const status = (foreign ? 'not_shown' : ['printed', 'not_shown', 'unreadable'].includes(raw.vatStatus) ? raw.vatStatus : 'unreadable') as ValueStatus;
   return {
     payDate: toIsoDate(raw.payDate),
-    payTime: raw.payTime,
+    payTime: raw.payTime || null,
     merchantName: raw.merchantName,
-    merchantNameKo: foreign ? (raw.merchantNameKo ?? null) : null,
-    merchantAddress: raw.merchantAddress ?? null,
-    city: raw.city ?? null,
+    merchantNameKo: (foreign && raw.merchantNameKo) || null,
+    merchantAddress: raw.merchantAddress || null,
+    city: raw.city || null,
     country: (raw.country || 'KR').toUpperCase(),
     currency,
     bizNo: normalizeBizNo(raw.bizNo),
+    bizNoPrinted: raw.bizNoPrinted ?? !!raw.bizNo,
     total: raw.total,
     foreignTotal: foreign ? (raw.foreignTotal ?? null) : null,
     taxableSupply: foreign ? null : raw.taxableSupply,
@@ -170,11 +186,12 @@ export function normalizeRaw(raw: RawReceipt): ReceiptFields & { bbox: Box } {
     vatStatus: status,
     exempt: raw.exempt,
     other: raw.other,
-    otherNote: raw.otherNote,
+    otherNote: raw.otherNote || null,
     approvalNo: raw.approvalNo?.replace(/\D/g, '') || null,
-    receiptType: raw.receiptType,
+    receiptType: raw.receiptType || null,
     cancelled: raw.cancelled,
-    items: foreign ? (raw.items ?? []) : [],
+    splitPayments: raw.splitPayments ?? [],
+    items: foreign ? (raw.items ?? []).map((i) => ({ ...i, nameKo: i.nameKo || null })) : [],
     readNotes: raw.readNotes ?? [],
     bbox: [raw.bbox.x, raw.bbox.y, raw.bbox.w, raw.bbox.h],
   };

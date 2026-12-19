@@ -21,7 +21,7 @@ function row(seq: number, kind: ErpRow['kind'], p: Partial<ErpRow>): ErpRow {
 function receipt(p: Partial<Receipt>): Receipt {
   return {
     id: 'r1', voucherNo: V, payDate: '2026-11-24', payTime: '19:02', merchantName: '세븐일레븐 마산해안로점', merchantNameKo: null, merchantAddress: null, city: '창원시',
-    country: 'KR', currency: 'KRW', bizNo: null, total: 8200, foreignTotal: null, items: [], taxableSupply: 7364, vat: 736, vatStatus: 'printed', exempt: null, other: 100, otherNote: '봉투 100원',
+    country: 'KR', currency: 'KRW', bizNo: null, bizNoPrinted: true, splitPayments: [], total: 8200, foreignTotal: null, items: [], taxableSupply: 7364, vat: 736, vatStatus: 'printed', exempt: null, other: 100, otherNote: '봉투 100원',
     approvalNo: '73345827', receiptType: '카드영수증', cancelled: false, readNotes: [], checks: [],
     location: { fileName: `[${V}] 영수증.pptx`, fileType: 'pptx', page: 2, imageIndex: 1, imageKey: 'k' }, ...p,
   };
@@ -171,4 +171,27 @@ test('모바일 내보내기: 양식 26열, 부가세 없으면 0, 해외는 해
   assert.deepEqual([col(plain, '부가세'), col(plain, '공급가액'), col(plain, '부가세여부')], [0, 0, 'N']);
   const abroad = exportRow({ ...base, country: 'JP' }, '김가상');
   assert.deepEqual([col(abroad, '국내외구분'), col(abroad, '부가세')], ['해외', 0]);
+});
+
+test('인식 스키마: null 허용 칸 16개 이하 (Claude 구조화 출력 제한)', async () => {
+  const { RECEIPT_SCHEMA } = await import('./extract.ts');
+  const unions = JSON.stringify(RECEIPT_SCHEMA).match(/"anyOf"/g)?.length ?? 0;
+  assert.ok(unions <= 16, `anyOf ${unions}개`);
+});
+
+test('사업자등록번호 없는 카드 승인내역: 부가세 불공제, 전액 비용', () => {
+  const res = verify(sevenEleven(), [receipt({ bizNoPrinted: false })]);
+  const f = res.findings.find((x) => x.kind === 'receipt')!;
+  assert.equal(f.verdict, '불일치');
+  assert.ok(f.corrections.some((c) => c.column === 'Q' && c.recommended === 8200));
+  assert.ok(f.corrections.some((c) => c.column === 'P' && c.recommended === 0));
+  assert.match(f.reason, /사업자등록번호가 없어/);
+});
+
+test('분할결제: 이 카드 결제분만 전표와 비교', () => {
+  const res = verify(sevenEleven(), [receipt({ total: 41000, taxableSupply: 37274, vat: 3726, other: null, splitPayments: [{ amount: 32800, taxableSupply: null, vat: null }, { amount: 8200, taxableSupply: 7464, vat: 736 }] })]);
+  const f = res.findings.find((x) => x.kind === 'receipt')!;
+  assert.equal(f.paymentId, sevenEleven().flatMap((v) => v.payments)[0].id);
+  assert.equal(f.verdict, '일치');
+  assert.deepEqual(f.corrections, []);
 });

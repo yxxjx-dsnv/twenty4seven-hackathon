@@ -39,10 +39,22 @@ const cacheDir = path.join(root, '.cache');
 const outDir = path.join(root, 'out');
 const CONCURRENCY = local ? 1 : Number(process.env.EVAL_CONCURRENCY ?? 8);
 
-const caller: Caller = callerFromEnv(process.env, () =>
+const ai: Caller = callerFromEnv(process.env, () =>
   // 이 셸의 ANTHROPIC_BASE_URL(다른 도구용)을 따라가지 않도록 기본 주소를 명시한다.
   new Anthropic({ baseURL: 'https://api.anthropic.com', maxRetries: 4 }) as never,
 );
+// 토큰 사용량 집계 (비용 추정)
+const used = { calls: 0, input: 0, output: 0 };
+const caller: Caller = {
+  name: ai.name,
+  async call(img, feedback) {
+    const r = await ai.call(img, feedback);
+    used.calls++;
+    used.input += r.usage?.input ?? 0;
+    used.output += r.usage?.output ?? 0;
+    return r;
+  },
+};
 
 // ---- 1. 쪽 이미지 만들기 ----
 function pdfPages(file: string): PageImage[] {
@@ -81,7 +93,9 @@ console.log(`파일 ${files.length}개 → 이미지 ${pages.length}장 (${calle
 async function extract(pg: PageImage) {
   const key = createHash('sha1').update(pg.bytes).digest('hex');
   const cfile = path.join(cacheDir, 'extract', caller.name.replace(/[:/]/g, '_'), `${key}.json`);
-  if (fs.existsSync(cfile)) return JSON.parse(fs.readFileSync(cfile, 'utf8'));
+  // 예전 캐시에는 새 칸이 없다: 사업자번호를 읽었으면 인쇄된 것으로, 분할결제는 없음으로 본다.
+  if (fs.existsSync(cfile))
+    return JSON.parse(fs.readFileSync(cfile, 'utf8'), (_k, v) => (v && typeof v === 'object' && 'bizNo' in v ? { bizNoPrinted: !!v.bizNo, splitPayments: [], ...v } : v));
   const t = Date.now();
   const { receipts: list, provider } = await extractReceipts(
     { mediaType: pg.mediaType, base64: Buffer.from(pg.bytes).toString('base64'), width: pg.location.imageWidth, height: pg.location.imageHeight },
@@ -110,6 +124,8 @@ await Promise.all(
   }),
 );
 if (errors.length) console.log('인식 실패:\n  ' + errors.join('\n  '));
+// ponytail: Opus 5.5 단가($4/$20 per MTok)로만 추정. 다른 모델·캐시 적중은 반영하지 않는다.
+if (used.calls) console.log(`AI 호출 ${used.calls}회, 입력 ${used.input.toLocaleString()} / 출력 ${used.output.toLocaleString()} 토큰 ≈ $${((used.input * 4 + used.output * 20) / 1e6).toFixed(2)} (캐시된 이미지는 0)`);
 
 const receipts: Receipt[] = pages.flatMap((pg, i) =>
   results[i].map((r: Receipt & { bbox: [number, number, number, number] }, j: number) => ({

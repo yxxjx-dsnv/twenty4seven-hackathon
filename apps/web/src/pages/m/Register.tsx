@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { hasHandFile, takeHandFile } from '../../lib/handoff';
+import { clearHand, dropHand, handFiles, hasHandFile, queueLeft, queueTotal, takeHandFile } from '../../lib/handoff';
 import { findReceipt, type Box } from '../../lib/detect';
 import { erpVehicles, type Vehicle } from '../../lib/erp';
 import { Link, useNavigate } from 'react-router';
-import { Camera, Check, ChevronLeft, ChevronRight, Image, PenLine, RotateCcw, X } from 'lucide-react';
+import { Camera, Check, ChevronLeft, ChevronRight, Image, Layers, PenLine, RotateCcw, X } from 'lucide-react';
 import { formatBizNo, isValidBizNo, normalizeBizNo } from '@t47/core';
 import { MobileShell } from '../../layouts/MobileShell';
 import { supabase } from '../../lib/supabase';
 import { useSession } from '../../lib/session';
-import { blackout, recognize, shrink, type RecognizeResult, type RecognizedReceipt } from '../../lib/recognize';
+import { aiLabel, blackout, firstAi, recognize, shrink, type RecognizeResult, type RecognizedReceipt } from '../../lib/recognize';
 import { sha256Hex, dHash } from '../../lib/hash';
 import { won, day, today } from '../../lib/fmt';
 import { AccountSheet, AttendeesSheet, DupSheet, ProjectSheet, PurposeSheet, splitAcct, bare, type Acct, type Companion, type DupHit, type Proj, type Recent } from './register/Sheets';
@@ -22,6 +22,8 @@ const I = { size: 18, strokeWidth: 1.5 } as const;
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const num = (s: string) => { const d = s.replace(/\D/g, ''); return d ? Number(d) : null; };
 const nz = (n: number | null) => n ?? 0;
+// 사원 웹에서 들어오면(?from=w) 나갈 때 웹으로 돌아간다
+const exitTo = () => (new URLSearchParams(location.search).get('from') === 'w' ? '/w' : '/m');
 
 function fromReceipt(r: RecognizedReceipt): Form {
   const foreign = !!r.currency && r.currency !== 'KRW';
@@ -70,7 +72,9 @@ export default function Page() {
 function Register() {
   const nav = useNavigate();
   const { session, profile } = useSession();
-  const [step, setStep] = useState<Step>('camera');
+  // 홈에서 고른 사진이 있으면 카메라를 켜지 않고 바로 읽기부터
+  const [step, setStep] = useState<Step>(() => (hasHandFile() ? 'reading' : 'camera'));
+  const [nth, setNth] = useState<{ i: number; n: number } | null>(null);
   const [sheets, setSheets] = useState<SheetKey[]>([]);
   const push = (s: SheetKey) => setSheets((x) => [...x, s]);
   const pop = () => setSheets((x) => x.slice(0, -1));
@@ -103,7 +107,7 @@ function Register() {
   }, []);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   // 홈의 찍기나 앨범 버튼에서 바로 고른 사진이면 촬영 화면 없이 읽기부터
-  useEffect(() => { const x = takeHandFile(); if (x) pick(x); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { openNext(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const r = res?.receipts[0] ?? null;
   const foreign = f.currency !== 'KRW';
@@ -128,16 +132,24 @@ function Register() {
   function reset() {
     run.current++;
     setFile(null); setUrl(null); setHashes(null); setRes(null); setErr(null); setF(EMPTY); setTouched(new Set());
-    setMemo(''); setAcct(null); setCompanions([]); setProject(null); setVehicle(''); setDups(null); setSaved(null); setSheets([]); setStep('camera');
+    setMemo(''); setAcct(null); setCompanions([]); setProject(null); setVehicle(''); setDups(null); setSaved(null); setSheets([]); setNth(null); setStep('camera');
   }
 
-  async function pick(file: File) {
+  /** 묶음의 다음 장을 연다 (미리 읽어 둔 결과를 쓴다). 남은 게 없으면 false */
+  function openNext() {
+    const x = takeHandFile(); if (!x) return false;
+    const n = queueTotal();
+    reset(); setNth(n > 1 ? { i: n - queueLeft(), n } : null); pick(x.file, x.res);
+    return true;
+  }
+
+  async function pick(file: File, pre?: Promise<RecognizeResult>) {
     const id = ++run.current;
     setFile(file); setUrl(URL.createObjectURL(file)); setErr(null); setRes(null); setStep('reading');
     if (localStorage.getItem('t47-save-location') !== '0') navigator.geolocation?.getCurrentPosition((p) => setPos({ lat: p.coords.latitude, lng: p.coords.longitude }), () => {}, { timeout: 8000, maximumAge: 600000 });
     Promise.all([sha256Hex(file), dHash(file)]).then(([sha, ph]) => run.current === id && setHashes({ sha, ph })).catch(() => {});
     try {
-      const out = await recognize(file);
+      const out = await (pre ?? recognize(file));
       if (run.current !== id) return;
       setRes(out);
       // 카드번호가 보이지 않게 미리보기도 가린 사진으로 바꾼다
@@ -164,7 +176,7 @@ function Register() {
 
   async function save(force = false) {
     if (blocker || saving || !session) return;
-    if (!profile) { setErr('프로필을 불러오지 못했어요. 다시 로그인해 주세요'); return; }
+    if (!profile) { setErr('프로필을 불러오지 못했습니다. 다시 로그인해 주세요'); return; }
     setSaving(true); setErr(null);
     try {
       if (!force) {
@@ -228,7 +240,7 @@ function Register() {
   })();
 
   let body: ReactNode;
-  if (step === 'camera') body = <CameraStep onPick={pick} onBack={() => nav('/m')} />;
+  if (step === 'camera') body = <CameraStep onPick={(x) => pick(x)} onQueue={(x) => handFiles([x])} onStart={openNext} onBack={() => { clearHand(); nav(exitTo()); }} />;
   else if (step === 'reading') body = (
     <div style={{ padding: '44px 20px 24px' }}>
       <header style={header}>
@@ -237,6 +249,7 @@ function Register() {
         <span />
       </header>
       <div aria-label="찍힌 영수증" style={{ ...photoBox, marginTop: 12, height: 296 }}>{url && <img src={url} alt="" style={fit} />}</div>
+      <p style={{ margin: '12px 0 0', fontSize: 14, lineHeight: '20px' }}><span className="muted">인식 AI</span> <b style={{ fontWeight: 600 }}>{firstAi}</b></p>
       <ul className="panel" aria-label="읽는 항목" style={{ margin: '16px 0 0', padding: '4px 20px', listStyle: 'none' }}>
         {['사업자번호', '거래처', '결제일자', '승인번호', '금액'].map((k, i) => (
           <li key={k} style={{ display: 'grid', gridTemplateColumns: '80px 1fr', alignItems: 'center', gap: 12, height: 52, borderTop: i ? '1px solid var(--line08)' : 0 }}>
@@ -273,6 +286,7 @@ function Register() {
       <div style={{ ...fixedBar, padding: '0 20px 24px', display: 'flex', flexDirection: 'column', gap: 4 }}>
         <button type="button" className="btn btn-m pri" onClick={reset}>다시 찍기</button>
         <button type="button" onClick={manual} style={{ ...textBtn, justifyContent: 'center', height: 44, fontSize: 16, lineHeight: '24px' }}>직접 입력</button>
+        {queueLeft() > 0 && <button type="button" onClick={openNext} style={{ ...textBtn, justifyContent: 'center', height: 44, fontSize: 16, lineHeight: '24px' }}>이 장 건너뛰기</button>}
       </div>
     </div>
   );
@@ -280,23 +294,30 @@ function Register() {
     <Confirm f={f} set={set} bad={bad} ok={ok} flags={flags} r={r} count={res?.receipts.length ?? 0} url={url} foreign={foreign}
       calcShown={calcShown} sum={sum} calcOk={calcOk} expense={expense} dups={dups} me={me} companions={companions} acct={acct} project={project} vehicle={vehicle} setVehicle={setVehicle} vehicles={vehicles}
       memo={memo} setMemo={setMemo} blocker={blocker} saving={saving} err={err}
-      onClose={() => nav('/m')} onRetake={reset} onSheet={push} onSave={() => save(false)} />
+      nth={nth} onClose={() => { clearHand(); nav(exitTo()); }} onRetake={reset} onSheet={push} onSave={() => save(false)} />
   );
   else body = saved && (
-    <Done f={f} url={url} expense={expense} calcShown={calcShown} sum={sum} foreign={foreign} acct={acct} memo={memo} me={me} companions={companions} project={project} saved={saved} onAgain={reset} />
+    <Done f={f} url={url} expense={expense} calcShown={calcShown} sum={sum} foreign={foreign} acct={acct} memo={memo} me={me} companions={companions} project={project} saved={saved} onAgain={reset} left={queueLeft()} nth={nth} onNext={openNext} />
   );
 
   return <div className="rg">{body}{sheet}</div>;
 }
 
 /* ---------- 1. 촬영 ---------- */
-function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () => void }) {
-  const take = (e: React.ChangeEvent<HTMLInputElement>) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) onPick(x); };
+function CameraStep({ onPick, onQueue, onStart, onBack }: { onPick: (f: File) => void; onQueue: (f: File) => void; onStart: () => void; onBack: () => void }) {
+  // 여러 장: 찍을 때마다 쌓아 두고 뒤에서 읽기 시작, 다 찍은 뒤 한 장씩 확인한다
+  const [many, setMany] = useState(false);
+  const [shots, setShots] = useState<{ f: File; url: string }[]>([]);
+  const got = (x: File) => { if (many) { onQueue(x); setShots((a) => [...a, { f: x, url: URL.createObjectURL(x) }]); } else onPick(x); };
+  const drop = (x: { f: File; url: string }) => { dropHand(x.f); URL.revokeObjectURL(x.url); setShots((a) => a.filter((y) => y !== x)); };
+  const take = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fs = [...(e.target.files ?? [])]; e.target.value = '';
+    if (fs.length > 1 || (many && fs.length)) { fs.forEach(onQueue); onStart(); } else if (fs[0]) onPick(fs[0]);
+  };
   // 실시간 카메라 (https와 권한 필요). 안 되면 셔터가 기본 카메라 앱을 연다
   const video = useRef<HTMLVideoElement>(null);
   const [live, setLive] = useState<boolean | null>(null);
   useEffect(() => {
-    if (hasHandFile()) return; // 홈 앨범에서 고른 사진으로 바로 넘어가는 중이면 카메라를 켜지 않는다
     let stream: MediaStream | null = null, gone = false;
     navigator.mediaDevices?.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
       .then((s) => { if (gone) { s.getTracks().forEach((t) => t.stop()); return; } stream = s; if (video.current) video.current.srcObject = s; setLive(true); })
@@ -310,7 +331,7 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
   useEffect(() => {
     if (!live) return;
     const SW = 160, small = document.createElement('canvas'), ctx = small.getContext('2d', { willReadFrequently: true })!;
-    let hits = 0;
+    let hits = 0, miss = 0, sm: Box | null = null;
     const id = setInterval(() => {
       const v = video.current; if (!v || !v.videoWidth) return;
       const sh = Math.round(SW * v.videoHeight / v.videoWidth);
@@ -319,15 +340,28 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
       const px = ctx.getImageData(0, 0, SW, sh).data, g = new Uint8Array(SW * sh);
       for (let i = 0; i < g.length; i++) g[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
       const b = findReceipt(g, SW, sh);
-      hits = b ? hits + 1 : 0;
-      if (!b || hits < 2) { found.current = null; setView(null); return; } // 두 번 연속 잡혀야 표시 (깜빡임 방지)
-      const k = v.videoWidth / SW;
-      found.current = { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k };
+      if (!b) {
+        hits = 0;
+        // 한두 번 놓친 건 무시한다. 0.6초(세 번) 연속 못 찾을 때만 지운다
+        if (++miss >= 3) { sm = null; found.current = null; setView(null); }
+        return;
+      }
+      miss = 0; hits++;
+      const k = v.videoWidth / SW, raw = { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k };
+      // 떨림 줄이기: 새 위치를 그대로 쓰지 않고 조금씩 따라간다 (멀리 옮겨 가면 빨리)
+      const far = !!sm && (Math.abs(raw.x + raw.w / 2 - (sm.x + sm.w / 2)) > sm.w / 2 || Math.abs(raw.y + raw.h / 2 - (sm.y + sm.h / 2)) > sm.h / 2);
+      const a = far ? 0.6 : 0.3;
+      sm = sm ? { x: sm.x + (raw.x - sm.x) * a, y: sm.y + (raw.y - sm.y) * a, w: sm.w + (raw.w - sm.w) * a, h: sm.h + (raw.h - sm.h) * a } : raw;
+      if (!found.current && hits < 2) return; // 처음에는 두 번 연속 잡혀야 표시
+      found.current = sm;
       // object-fit: cover 로 잘려 보이는 만큼 환산
       const s = Math.max(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
       const ox = (v.clientWidth - v.videoWidth * s) / 2, oy = (v.clientHeight - v.videoHeight * s) / 2;
-      const f = found.current;
-      setView({ x: f.x * s + ox, y: f.y * s + oy + v.offsetTop, w: f.w * s, h: f.h * s });
+      const f = found.current, top = v.offsetTop;
+      // 화면에 보이는 카메라 영역 밖(위 제목줄, 아래 버튼줄)으로는 그리지 않는다
+      const x0 = Math.max(0, f.x * s + ox), y0 = Math.max(top, f.y * s + oy + top);
+      const x1 = Math.min(v.clientWidth, (f.x + f.w) * s + ox), y1 = Math.min(top + v.clientHeight, (f.y + f.h) * s + oy + top);
+      setView(x1 - x0 > 40 && y1 - y0 > 40 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null);
     }, 200);
     return () => clearInterval(id);
   }, [live]);
@@ -342,7 +376,7 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
     const w = Math.min(v.videoWidth - x, r.w + 2 * m), h = Math.min(v.videoHeight - y, r.h + 2 * m);
     const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
     c.getContext('2d')!.drawImage(v, x, y, w, h, 0, 0, c.width, c.height);
-    c.toBlob((b) => b && onPick(new File([b], `receipt-${Date.now()}.jpg`, { type: 'image/jpeg' })), 'image/jpeg', 0.92);
+    c.toBlob((b) => b && got(new File([b], `receipt-${Date.now()}.jpg`, { type: 'image/jpeg' })), 'image/jpeg', 0.92);
   };
   const corner = (s: CSSProperties): CSSProperties => ({ position: 'absolute', width: 28, height: 28, borderColor: 'var(--white)', borderStyle: 'solid', borderWidth: 0, ...s });
   return (
@@ -356,8 +390,8 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
       </header>
       <video ref={video} autoPlay playsInline muted aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 100, bottom: 204, width: '100%', height: 'calc(100% - 304px)', objectFit: 'cover', display: live ? 'block' : 'none' }} />
       {live === false && <p style={{ position: 'absolute', left: 32, right: 32, top: '42%', margin: 0, textAlign: 'center', fontSize: 14, lineHeight: '20px', color: 'var(--on-dark-2)' }}>카메라 권한이 없어 아래 버튼으로 휴대폰 카메라를 엽니다</p>}
-      {view && <div aria-hidden="true" style={{ position: 'absolute', left: view.x, top: view.y, width: view.w, height: view.h, border: '3px solid #22C55E', borderRadius: 10, boxShadow: '0 0 0 9999px rgba(0,0,0,.28)', transition: 'left .15s, top .15s, width .15s, height .15s', pointerEvents: 'none' }} />}
-      {live && <p role="status" style={{ position: 'absolute', left: 0, right: 0, bottom: 216, margin: 0, textAlign: 'center', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: view ? '#4ADE80' : 'var(--on-dark-2)' }}>{view ? '영수증을 찾았어요' : '영수증을 가운데에 맞춰 주세요'}</p>}
+      {view && <div aria-hidden="true" style={{ position: 'absolute', left: view.x, top: view.y, width: view.w, height: view.h, border: '3px solid #22C55E', borderRadius: 10, boxShadow: '0 0 0 9999px rgba(0,0,0,.28)', transition: 'left .2s linear, top .2s linear, width .2s linear, height .2s linear', pointerEvents: 'none' }} />}
+      {live && <p role="status" style={{ position: 'absolute', left: 0, right: 0, bottom: 216, margin: 0, textAlign: 'center', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: view ? '#4ADE80' : 'var(--on-dark-2)' }}>{view ? '영수증 인식됨' : '영수증을 가운데에 맞춰 주세요'}</p>}
       <div aria-hidden="true" style={{ position: 'absolute', left: 65, right: 65, top: 140, bottom: 244, opacity: view ? 0 : 1, transition: 'opacity .2s' }}>
         <span style={corner({ left: -10, top: -10, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 })} />
         <span style={corner({ right: -10, top: -10, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 })} />
@@ -368,7 +402,7 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center' }}>
           <label style={{ justifySelf: 'start', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, fontSize: 12, lineHeight: '16px', color: 'var(--on-dark-2)', cursor: 'pointer' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 12, background: 'rgba(255,255,255,.12)', color: 'var(--on-fill)' }}><Image {...I} /></span>앨범
-            <input type="file" accept="image/*" onChange={take} hidden />
+            <input type="file" accept="image/*" multiple onChange={take} hidden />
           </label>
           {live !== false ? (
             <button type="button" aria-label="지금 찍기" onClick={shoot} disabled={!live} style={{ position: 'relative', display: 'block', width: 76, height: 76, padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}>
@@ -379,11 +413,30 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
             <label aria-label="지금 찍기" style={{ position: 'relative', display: 'block', width: 76, height: 76, cursor: 'pointer' }}>
               <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', boxShadow: 'inset 0 0 0 4px var(--on-fill)' }} />
               <span style={{ position: 'absolute', left: 9, top: 9, width: 58, height: 58, borderRadius: '50%', background: 'var(--surface)' }} />
-              <input type="file" accept="image/*" capture="environment" onChange={take} hidden />
+              <input type="file" accept="image/*" capture="environment" onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; fs.forEach(got); }} hidden />
             </label>
           )}
-          <span />
+          {shots.length > 0 ? (
+            <button type="button" onClick={onStart} style={{ justifySelf: 'end', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 0, border: 0, background: 'transparent', fontSize: 12, lineHeight: '16px', color: 'var(--on-fill)', cursor: 'pointer' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 12, background: 'var(--white)', color: 'var(--ink)', fontSize: 18, fontWeight: 600 }}>{shots.length}</span>확인하기
+            </button>
+          ) : (
+            <button type="button" aria-pressed={many} onClick={() => setMany((m) => !m)} style={{ justifySelf: 'end', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 0, border: 0, background: 'transparent', fontSize: 12, lineHeight: '16px', color: many ? 'var(--on-fill)' : 'var(--on-dark-2)', cursor: 'pointer' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 12, background: many ? 'var(--white)' : 'rgba(255,255,255,.12)', color: many ? 'var(--ink)' : 'var(--on-fill)' }}><Layers {...I} /></span>여러 장
+            </button>
+          )}
         </div>
+        {/* 여러 장: 찍은 사진을 아래에 늘어놓는다. 잘못 찍은 장은 빼고 다시 찍는다 */}
+        {shots.length > 0 && (
+          <ul aria-label="찍은 사진" style={{ display: 'flex', gap: 8, listStyle: 'none', margin: '16px -32px 0', padding: '4px 32px', overflowX: 'auto' }}>
+            {shots.map((x, i) => (
+              <li key={x.url} style={{ position: 'relative', flex: 'none', width: 44, height: 58 }}>
+                <img src={x.url} alt={`${i + 1}번째 사진`} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 6, display: 'block' }} />
+                <button type="button" aria-label={`${i + 1}번째 사진 빼기`} onClick={() => drop(x)} style={{ position: 'absolute', top: -6, right: -6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, padding: 0, border: 0, borderRadius: '50%', background: 'var(--white)', color: 'var(--ink)', cursor: 'pointer' }}><X size={14} strokeWidth={2} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
@@ -412,7 +465,7 @@ function Confirm(p: {
   f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; bad: (k: string) => boolean; ok: (k: string) => void; flags: Set<string>; r: RecognizedReceipt | null; count: number; url: string | null; foreign: boolean;
   calcShown: boolean; sum: number; calcOk: boolean; expense: number | null; dups: DupHit[] | null; me: { name: string }; companions: Companion[]; acct: Acct; project: Proj; vehicle: string; setVehicle: (v: string) => void; vehicles: Vehicle[];
   memo: string; setMemo: (s: string) => void; blocker: string | null; saving: boolean; err: string | null;
-  onClose: () => void; onRetake: () => void; onSheet: (k: SheetKey) => void; onSave: () => void;
+  nth: { i: number; n: number } | null; onClose: () => void; onRetake: () => void; onSheet: (k: SheetKey) => void; onSave: () => void;
 }) {
   const { f, set, bad, ok, r, foreign } = p;
   const people = p.companions.length + 1;
@@ -423,7 +476,7 @@ function Confirm(p: {
     <div style={{ padding: '44px 20px 160px' }}>
       <header style={header}>
         <button type="button" aria-label="닫기" onClick={p.onClose} style={iconLink}><X {...I} /></button>
-        <h1 className="ttl" style={{ margin: 0, fontSize: 16, lineHeight: '24px' }}>내용 확인</h1>
+        <h1 className="ttl" style={{ margin: 0, fontSize: 16, lineHeight: '24px' }}>내용 확인{p.nth && <span className="muted" style={{ marginLeft: 6, fontWeight: 500 }}>{p.nth.i}/{p.nth.n}</span>}</h1>
         <button type="button" onClick={p.onRetake} style={{ ...textBtn, justifySelf: 'end', fontSize: 14, lineHeight: '20px' }}><RotateCcw {...I} />다시 찍기</button>
       </header>
 
@@ -437,13 +490,15 @@ function Confirm(p: {
             {!r ? <span className="tag s-mute">직접 입력</span> : toCheck ? <span className="tag s-warn">확인 {toCheck}칸</span> : <span className="tag s-ok">모두 읽음</span>}
             {foreign && <span className="tag s-info">해외 {f.currency}</span>}
           </div>
-          {p.count > 1 && <span className="muted" style={{ marginTop: 8, fontSize: 14, lineHeight: '20px' }}>사진에서 {p.count}장을 찾아 가운데 영수증을 넣었어요</span>}
+          {r?.provider && <span style={{ marginTop: 8, fontSize: 14, lineHeight: '20px' }}><span className="muted">인식 AI</span> <b style={{ fontWeight: 600 }}>{aiLabel(r.provider)}</b></span>}
+          {p.count > 1 && <span className="muted" style={{ marginTop: 8, fontSize: 14, lineHeight: '20px' }}>사진에서 {p.count}장 중 가운데 영수증을 불러왔습니다</span>}
           {p.url && <button type="button" onClick={() => p.onSheet('image')} style={{ ...textBtn, marginTop: 'auto', fontSize: 14, lineHeight: '20px' }}>영수증 크게 보기</button>}
         </div>
       </section>
 
-      {r && r.readNotes.length > 0 && (
-        <ul className="s-warn" style={{ margin: '12px 0 0', paddingLeft: 18, fontSize: 14, lineHeight: '20px' }}>{r.readNotes.map((n) => <li key={n}>{n}</li>)}</ul>
+      {/* AI가 오늘 날짜를 몰라 '미래 일자'라고 적는 메모는 뺀다 */}
+      {r && r.readNotes.some((n) => !n.includes('미래')) && (
+        <ul className="s-warn" style={{ margin: '12px 0 0', paddingLeft: 18, fontSize: 14, lineHeight: '20px' }}>{r.readNotes.filter((n) => !n.includes('미래')).map((n) => <li key={n}>{n}</li>)}</ul>
       )}
 
       <div className="panel" style={{ marginTop: 20, padding: 20 }}>
@@ -481,9 +536,11 @@ function Confirm(p: {
           <div style={{ marginTop: 16 }}>
             <label className="lbl" htmlFor="f-a">승인번호</label>
             <input id="f-a" className="inp mono" inputMode="numeric" value={f.approval} onChange={(e) => set('approval', e.target.value)} style={{ marginTop: 8 }} />
-            {p.dups && (p.dups.length
-              ? <div className="s-bad" style={hint}><X {...I} />같은 영수증 {p.dups.length}건</div>
-              : <div className="s-ok" style={hint}><Check {...I} />중복 없음</div>)}
+            {!f.approval.trim()
+              ? <div className="muted" style={hint}>현금 결제나 해외 영수증은 비워 둘 수 있습니다</div>
+              : p.dups && (p.dups.length
+                ? <div className="s-bad" style={hint}><X {...I} />같은 영수증 {p.dups.length}건</div>
+                : <div className="s-ok" style={hint}><Check {...I} />중복 없음</div>)}
           </div>
         </section>
 
@@ -595,13 +652,13 @@ function Confirm(p: {
 }
 
 /* ---------- 9. 완료 ---------- */
-function Done(p: { f: Form; url: string | null; expense: number | null; calcShown: boolean; sum: number; foreign: boolean; acct: Acct; memo: string; me: { name: string }; companions: Companion[]; project: Proj; saved: { id: string; month: number; monthTotal: number }; onAgain: () => void }) {
+function Done(p: { f: Form; url: string | null; expense: number | null; calcShown: boolean; sum: number; foreign: boolean; acct: Acct; memo: string; me: { name: string }; companions: Companion[]; project: Proj; left: number; nth: { i: number; n: number } | null; onNext: () => void; saved: { id: string; month: number; monthTotal: number }; onAgain: () => void }) {
   const { f } = p;
   const dt = { fontSize: 14, lineHeight: '20px' } as const;
   return (
     <div style={{ minHeight: '100vh', paddingBottom: 140 }}>
       <main style={{ display: 'flex', flexDirection: 'column', gap: 24, padding: '72px 20px 0' }}>
-        <h1 className="ttl" style={{ margin: 0, fontSize: 24, lineHeight: '32px' }}>등록했습니다</h1>
+        <h1 className="ttl" style={{ margin: 0, fontSize: 24, lineHeight: '32px' }}>등록했습니다{p.nth && <span className="muted" style={{ marginLeft: 8, fontSize: 16, fontWeight: 500 }}>{p.nth.i}/{p.nth.n}</span>}</h1>
         <section className="panel" aria-label="등록한 영수증" style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 20 }}>
           <div style={{ display: 'flex', gap: 16 }}>
             <div style={{ ...photoBox, flex: 'none', width: 88, height: 133 }}>{p.url && <img src={p.url} alt="" style={{ ...fit, objectFit: 'cover' }} />}</div>
@@ -637,8 +694,10 @@ function Done(p: { f: Form; url: string | null; expense: number | null; calcShow
         </Link>
       </main>
       <div style={{ ...fixedBar, padding: '0 20px 24px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <button type="button" className="btn btn-m pri" onClick={p.onAgain}><Camera {...I} />한 장 더</button>
-        <Link to="/m/history" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 44, fontSize: 16, lineHeight: '24px', fontWeight: 600 }}>기록 보기</Link>
+        {p.left > 0
+          ? <button type="button" className="btn btn-m pri" onClick={p.onNext}>다음 영수증 확인<span style={{ fontWeight: 500, opacity: 0.8 }}>{p.left}장 남음</span></button>
+          : <button type="button" className="btn btn-m pri" onClick={p.onAgain}><Camera {...I} />한 장 더</button>}
+        <Link to={exitTo() === '/w' ? '/w' : '/m/history'} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 44, fontSize: 16, lineHeight: '24px', fontWeight: 600 }}>기록 보기</Link>
       </div>
     </div>
   );

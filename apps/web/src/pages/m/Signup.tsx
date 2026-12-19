@@ -31,14 +31,14 @@ export default function Signup() {
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr('');
     if (!/^\d{6,8}$/.test(empNo.trim())) return setErr('사번은 숫자 6~8자리로 입력해 주세요');
-    if (depts && !dept) return setErr('부서를 골라 주세요');
+    if (depts && !dept) return setErr('부서를 선택해 주세요');
     if (!pwOk) return setErr('비밀번호는 8자 이상, 영문과 숫자를 넣어 주세요');
     if (pw !== pw2) return setErr('비밀번호가 서로 달라요');
     if (!agree) return setErr('개인정보 수집과 이용에 동의해 주세요');
     setBusy(true);
     try {
       const r = await signUp(empNo, name, '', pw, dept || undefined);
-      if (r.needDept) { setDepts(r.needDept); setErr('같은 이름이 여러 부서에 있어요. 부서를 골라 주세요'); return; }
+      if (r.needDept) { setDepts(r.needDept); setErr('같은 이름이 여러 부서에 있습니다. 부서를 선택해 주세요'); return; }
       localStorage.setItem('t47-save-location', loc ? '1' : '0');
       localStorage.setItem('t47-onboard', 'pending');
       nav('/m/welcome', { replace: true });

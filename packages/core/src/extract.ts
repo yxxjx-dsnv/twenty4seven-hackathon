@@ -234,10 +234,13 @@ export function byCenter<T extends { bbox: Box }>(list: T[], img: ImageInput): T
   return list.map((r) => [key(r), r] as const).sort((a, b) => a[0] - b[0]).map(([, r]) => r);
 }
 
+/** 값이 하나도 없는 빈 영수증(작은 모델이 가끔 덧붙임)은 버린다 */
+const real = <T extends { total: number | null; merchantName: string | null; payDate: string | null }>(rs: T[]) => rs.filter((r) => r.total != null || !!r.merchantName || !!r.payDate);
+
 export async function extractReceipts(img: ImageInput, caller: Caller): Promise<{ receipts: ExtractedReceipt[]; provider: string }> {
   const first = await caller.call(img);
   let provider = first.provider;
-  let list = parseReceipts(first, img);
+  let list = real(parseReceipts(first, img));
   const failed = list.map((r, i) => ({ i, checks: checkReceipt(r) })).filter((x) => x.checks.length);
   if (failed.length) {
     const fb =
@@ -246,7 +249,7 @@ export async function extractReceipts(img: ImageInput, caller: Caller): Promise<
       `\n이전 결과: ${JSON.stringify(list.map(({ bbox, provider, ...r }) => r))}`;
     try {
       const again = await caller.call(img, fb);
-      const retry = parseReceipts(again, img);
+      const retry = real(parseReceipts(again, img));
       if (retry.length >= list.length) {
         list = retry;
         provider = again.provider;

@@ -72,7 +72,7 @@ export default function Monthly() {
                 <div style={{ height: 4, marginTop: 8, borderRadius: 2, background: 'var(--sel)' }}><div style={{ width: `${((v.s / (expense || 1)) * 100).toFixed(1)}%`, height: 4, borderRadius: 2, background: 'var(--brand)' }} /></div>
               </li>
             ))}
-            {gi === 0 && loaded && !all.length && <li className="muted" style={{ fontSize: 14 }}>이 달 기록이 없어요</li>}
+            {gi === 0 && loaded && !all.length && <li className="muted" style={{ fontSize: 14 }}>이번 달 기록이 없습니다</li>}
           </ul>
           </div>))}
         </section>

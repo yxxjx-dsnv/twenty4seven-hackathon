@@ -49,7 +49,7 @@ export const toEmail = (id: string) => (id.includes('@') ? id.trim() : `${id.tri
 
 export async function signIn(id: string, password: string) {
   const { error } = await supabase.auth.signInWithPassword({ email: toEmail(id), password });
-  if (error) throw new Error(error.message === 'Invalid login credentials' ? '사번 또는 비밀번호가 맞지 않아요' : error.message);
+  if (error) throw new Error(error.message === 'Invalid login credentials' ? '사번 또는 비밀번호가 일치하지 않습니다' : error.message);
 }
 
 /** 가입: 서버 signup 함수가 ERP 조직도로 이름을 확인한 뒤 계정을 만든다. 같은 이름이 여러 부서면 부서 목록을 돌려준다 */

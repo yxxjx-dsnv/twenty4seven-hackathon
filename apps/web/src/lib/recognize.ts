@@ -18,6 +18,19 @@ export interface RecognizeResult { provider: string; width: number; height: numb
 const FALLBACK = `${SUPABASE_URL}/functions/v1/recognize`;
 const PRIMARY = import.meta.env.VITE_RECOGNIZE_URL || FALLBACK;
 
+/** 답한 AI를 사람이 읽는 이름으로. 'local:qwen3.5:27b' -> '사내 LLM qwen3.5:27b', 'claude:claude-opus-5-5' -> 'Claude Opus 5.5' */
+export function aiLabel(provider?: string | null) {
+  if (!provider) return '';
+  const [kind, model = ''] = provider.split(/:(.*)/);
+  if (kind === 'local') return `사내 LLM ${model}`;
+  if (kind === 'claude') return model.replace(/^claude-/, 'Claude ').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/ (\w)/g, (m) => m.toUpperCase());
+  return provider;
+}
+/** 읽기 시작할 때 먼저 부르는 AI (노트북 서버가 있으면 사내 LLM) */
+// VITE_LOCAL_ONLY=1: 노트북 서버가 실패해도 Claude(Supabase)로 넘기지 않는다
+const LOCAL_ONLY = PRIMARY !== FALLBACK && !!import.meta.env.VITE_LOCAL_ONLY;
+export const firstAi = PRIMARY === FALLBACK ? 'Claude' : LOCAL_ONLY ? '사내 LLM' : '사내 LLM (안 되면 Claude)';
+
 /** 긴 변을 maxSide로 줄인 JPEG */
 export async function shrink(file: Blob, maxSide = 2200): Promise<{ blob: Blob; width: number; height: number }> {
   const bmp = await createImageBitmap(file);
@@ -53,5 +66,5 @@ export async function recognize(file: Blob, maxSide = 2200): Promise<RecognizeRe
   const body = JSON.stringify({ image_base64: await toBase64(blob), media_type: 'image/jpeg', width, height });
   const token = (await supabase.auth.getSession()).data.session?.access_token ?? '';
   try { return await call(PRIMARY, body, token); }
-  catch (e) { if (PRIMARY === FALLBACK) throw e; return call(FALLBACK, body, token); }
+  catch (e) { if (PRIMARY === FALLBACK || LOCAL_ONLY) throw e; return call(FALLBACK, body, token); }
 }

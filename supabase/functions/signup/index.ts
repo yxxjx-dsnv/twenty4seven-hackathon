@@ -61,13 +61,20 @@ Deno.serve(async (req) => {
   const { count: empTaken } = await admin.from('profiles').select('id', { count: 'exact', head: true }).eq('emp_no', empNo);
   if (empTaken) return json({ error: '이미 가입된 사번입니다' }, 409);
 
-  let found: string[];
+  let found: string[] = [];
+  let erpDown = false;
   try {
     found = [...deptsOf(name, await orgChart())];
   } catch (e) {
+    erpDown = true;
     console.error(`signup: 조직도 확인 실패 (${(e as Error).message})`);
-    return json({ error: '지금은 사원 확인을 할 수 없습니다. 잠시 후 다시 시도해 주세요' }, 502);
   }
+  // 조직도에 아직 안 올라온 신규 입사자: 인사 등록표(employees)에 사번과 이름이 함께 있으면 그 부서로
+  if (!found.length) {
+    const { data: emp } = await admin.from('employees').select('dept').eq('emp_no', empNo).eq('name', name).eq('active', true).maybeSingle();
+    if (emp?.dept) found = [emp.dept];
+  }
+  if (!found.length && erpDown) return json({ error: '지금은 사원 확인을 할 수 없습니다. 잠시 후 다시 시도해 주세요' }, 502);
   if (!found.length) return json({ error: '조직도에 없는 이름입니다' }, 403);
   let matched: string;
   if (dept) {

@@ -115,7 +115,7 @@ export function RecList({ rows, label }: { rows: MobileReceipt[]; label: string 
   return (
     <ul aria-label={label} style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, background: 'var(--surface)', borderTop: '1px solid var(--line08)', borderBottom: '1px solid var(--line08)' }}>
       {rows.map((r, i) => <RecRow key={r.id} r={r} top={i > 0} />)}
-      {!rows.length && <li className="muted" style={{ padding: '24px 20px', textAlign: 'center', fontSize: 14 }}>기록이 없어요</li>}
+      {!rows.length && <li className="muted" style={{ padding: '24px 20px', textAlign: 'center', fontSize: 14 }}>기록이 없습니다</li>}
     </ul>
   );
 }

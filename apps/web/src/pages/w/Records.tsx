@@ -13,6 +13,8 @@ const lbl = { display: 'block', marginBottom: 4, fontSize: 13, lineHeight: '20px
 const foot = { background: 'var(--surface-2)', borderTop: '1px solid var(--line08)', borderBottom: 0, fontWeight: 600, color: 'var(--ink)' } as const;
 
 export const thisMonth = () => new Date().toLocaleDateString('sv-SE').slice(0, 7);
+/** 이번 달에 영수증이 없으면 영수증이 있는 가장 최근 달 (월초에 지난달을 정산할 때) */
+export const latestMonth = (rows: { used_at: string }[] | null) => { const t = thisMonth(), ms = (rows ?? []).map((r) => r.used_at.slice(0, 7)).filter((m) => m <= t).sort(); return !ms.length || ms.includes(t) ? t : ms[ms.length - 1]; };
 /** '2026-12' → ['2026-12-01', '2027-01-01'] */
 export function monthRange(m: string): [string, string] {
   const [y, mo] = m.split('-').map(Number);
@@ -95,7 +97,7 @@ export default function Page() {
           </section>
 
           <div className="toolbar">
-            <Link className="btn line" to="/m/new"><Upload {...ic} />영수증 올리기</Link>
+            <Link className="btn line" to="/m/new?from=w"><Upload {...ic} />영수증 올리기</Link>
             <span style={{ flex: 1 }} />
             <span style={{ fontSize: 14, lineHeight: '20px', color: 'var(--ink)' }}>총 {list.length}건</span>
             {pending > 0 && <span className="st s-mute">검토 대기 {pending}</span>}

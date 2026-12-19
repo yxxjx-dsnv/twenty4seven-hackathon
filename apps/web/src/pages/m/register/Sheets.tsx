@@ -64,7 +64,7 @@ export function PurposeSheet({ memo, setMemo, acct, setAcct, recent, people, pro
       </label>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', marginTop: 12, borderRadius: 12, background: 'var(--inp-bg)', boxShadow: 'inset 0 0 0 1px var(--inp-line)' }}>
         <button type="button" onClick={onAttendees} style={{ ...rowBtn, height: 48, gap: 8, padding: '0 8px 0 16px' }}>
-          <span className="muted" style={{ fontSize: 14, lineHeight: '20px' }}>함께한 사람</span>
+          <span className="muted" style={{ fontSize: 14, lineHeight: '20px' }}>동반 인원</span>
           <span style={{ marginLeft: 'auto', fontWeight: 600 }}>{people}명</span>
           <span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span>
         </button>
@@ -236,12 +236,12 @@ export function AttendeesSheet({ me, value, total, recent, onPick, onClose }: {
           })}
         </ul>
       )}
-      {q && hits.length === 0 && <p className="muted" style={{ margin: '12px 0 0', fontSize: 14, lineHeight: '20px' }}>찾는 사원이 없어요</p>}
+      {q && hits.length === 0 && <p className="muted" style={{ margin: '12px 0 0', fontSize: 14, lineHeight: '20px' }}>검색 결과가 없습니다</p>}
       <div className="hr" style={{ marginTop: 8 }} />
       {recentPeople.length > 0 && (
         <>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 56, flexWrap: 'wrap' }}>
-            <span className="muted" style={{ flex: 1, fontSize: 14, lineHeight: '20px' }}>최근 함께한 사람</span>
+            <span className="muted" style={{ flex: 1, fontSize: 14, lineHeight: '20px' }}>최근 동반 인원</span>
             {recentPeople.map((c) => <button key={c.emp_no} type="button" className="chip" onClick={() => toggle(c)}><Plus {...I} />{c.name}</button>)}
           </div>
           <div className="hr" />
@@ -337,7 +337,7 @@ export function DupSheet({ hits, url, now, onForce, onClose, busy }: {
     ['거래처', h.merchant, h.merchant.replace(/\s/g, '') === now.merchant.replace(/\s/g, '')],
   ];
   return (
-    <Sheet title="같은 영수증이 있어요" onClose={onClose}>
+    <Sheet title="같은 영수증이 이미 있습니다" onClose={onClose}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
         {[...new Set(hits.map((x) => x.reason))].map((r) => <span key={r} className="tag s-warn">{r}</span>)}
         {hits.length > 1 && <span className="muted" style={{ fontSize: 14, lineHeight: '24px' }}>외 {hits.length - 1}건</span>}
@@ -365,7 +365,7 @@ export function DupSheet({ hits, url, now, onForce, onClose, busy }: {
       </dl>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 20 }}>
         <button type="button" className="btn btn-m pri" onClick={onClose}>취소</button>
-        <button type="button" className="btn btn-m line" disabled={busy} onClick={onForce}>{busy ? '등록 중' : '다른 결제예요, 그래도 등록'}</button>
+        <button type="button" className="btn btn-m line" disabled={busy} onClick={onForce}>{busy ? '등록 중' : '다른 결제이므로 등록'}</button>
       </div>
       <p className="muted" style={{ margin: '12px 0 0', textAlign: 'center', fontSize: 13, lineHeight: '18px' }}>재무회계팀에 중복 의심으로 표시됩니다</p>
     </Sheet>

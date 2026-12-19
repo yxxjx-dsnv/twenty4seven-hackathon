@@ -64,7 +64,7 @@ export default function Subs() {
 
         {fresh.map((c) => (
           <section key={c.merchant} className="panel" aria-label={`새로 찾은 결제 ${c.merchant}`} style={{ marginTop: 20, padding: 20 }}>
-            <h2 style={{ margin: 0, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--brand-ink)' }}>새로 찾았어요</h2>
+            <h2 style={{ margin: 0, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--brand-ink)' }}>새로 발견한 정기 결제</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
               <Initial s={c.merchant} />
               <span style={{ flex: 1, minWidth: 0 }}>
@@ -105,7 +105,7 @@ export default function Subs() {
                 </span>
               </li>
             ))}
-            {subs && !subs.length && <li className="muted" style={{ padding: '16px 0', fontSize: 14 }}>등록한 구독이 없어요</li>}
+            {subs && !subs.length && <li className="muted" style={{ padding: '16px 0', fontSize: 14 }}>등록한 정기 결제가 없습니다</li>}
           </ul>
         </section>
 

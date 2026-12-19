@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { handFile } from '../../lib/handoff';
+import { handFiles } from '../../lib/handoff';
 import { Camera, ChevronRight, FileClock, Image, Receipt, Repeat, Search, TriangleAlert, X, FileSpreadsheet } from 'lucide-react';
 import { MobileShell } from '../../layouts/MobileShell';
 import { won } from '../../lib/fmt';
@@ -13,8 +13,8 @@ function Pick({ className, label, children }: { className?: string; label?: stri
   return (
     <label className={className} aria-label={label} style={{ cursor: 'pointer' }}>
       {children}
-      <input type="file" accept="image/*" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { handFile(f); nav('/m/new'); } }} />
+      <input type="file" accept="image/*" multiple hidden
+        onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) { handFiles(fs); nav('/m/new'); } }} />
     </label>
   );
 }
@@ -52,9 +52,9 @@ export default function Home() {
   const flagged = all.filter((r) => r.review_status === '대기' && r.ai_checks?.length);
 
   const notice = rejected.length
-    ? { tone: 's-bad', title: `반려된 영수증이 ${rejected.length}건 있어요`, sub: rejected[0].review_note || '사유를 보고 고쳐 주세요', to: `/m/r/${rejected[0].id}`, action: '보기' }
+    ? { tone: 's-bad', title: `반려된 영수증이 ${rejected.length}건입니다`, sub: rejected[0].review_note || '반려 사유를 확인하고 수정해 주세요', to: `/m/r/${rejected[0].id}`, action: '보기' }
     : flagged.length
-      ? { tone: 's-warn', title: `다시 볼 영수증이 ${flagged.length}건 있어요`, sub: flagged[0].ai_checks![0], to: `/m/r/${flagged[0].id}`, action: '보기' }
+      ? { tone: 's-warn', title: `확인이 필요한 영수증이 ${flagged.length}건입니다`, sub: flagged[0].ai_checks![0], to: `/m/r/${flagged[0].id}`, action: '보기' }
       : null;
 
   return (
@@ -90,7 +90,7 @@ export default function Home() {
           <nav className="t-links" aria-label="바로 가기">
             <Link to="/m/history">기록</Link><i />
             <Link to="/m/spend">지출</Link><i />
-            <Link to="/m/memory">추억</Link>
+            <Link to="/m/memory">지역별</Link>
             <span style={{ flex: 1 }} />
             <Link to="/m/history">모두 보기</Link>
           </nav>
@@ -127,7 +127,8 @@ export default function Home() {
             <ChevronRight {...I} />
           </Link>
           <ul style={{ listStyle: 'none', margin: 0, padding: '0 0 8px' }}>
-            {all.slice(0, 3).map((r) => {
+            {/* 최근 등록은 결제일이 아니라 등록한 순서 (예전 영수증을 오늘 올려도 맨 위에) */}
+            {[...all].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3).map((r) => {
               const s = status(r);
               return (
                 <li key={r.id}>
@@ -144,7 +145,7 @@ export default function Home() {
                 </li>
               );
             })}
-            {rows && !all.length && <li className="muted" style={{ padding: '16px 20px 8px', fontSize: 14 }}>아직 등록한 영수증이 없어요</li>}
+            {rows && !all.length && <li className="muted" style={{ padding: '16px 20px 8px', fontSize: 14 }}>등록한 영수증이 없습니다</li>}
           </ul>
         </section>
       </div>

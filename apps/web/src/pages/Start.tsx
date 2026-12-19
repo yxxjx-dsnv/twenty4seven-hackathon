@@ -13,7 +13,7 @@ export default function Start() {
 
   async function after() {
     const { data } = await supabase.from('profiles').select('role').single();
-    go(data?.role === 'admin' && role === 'admin' ? '/admin' : '/w');
+    go(data?.role === 'admin' ? '/admin' : '/w'); // 관리자 계정은 탭과 상관없이 관리자 화면
   }
   async function run(f: () => Promise<void>) {
     setBusy(true); setErr('');

@@ -79,7 +79,7 @@ export default function Spend() {
           {daily && (
             <p className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '8px 0 0', fontSize: 14, lineHeight: '20px' }}>
               {diff <= 0 ? <TrendingDown {...I} /> : <TrendingUp {...I} />}
-              {diff === 0 ? `지난달 ${isCur ? '이맘때와' : '와'} 같아요` : `지난달 ${isCur ? '이맘때' : ''}보다 ${won(Math.abs(diff))}원 ${diff < 0 ? '적게' : '더'} 썼어요`}
+              {diff === 0 ? `지난달 ${isCur ? '이맘때와' : '와'} 같습니다` : `지난달 ${isCur ? '이맘때' : ''}보다 ${won(Math.abs(diff))}원 ${diff < 0 ? '적게' : '더'} 사용했습니다`}
             </p>
           )}
         </section>
@@ -131,7 +131,7 @@ export default function Spend() {
                 </li>
               );
             })}
-            {accts && !accts.length && <li className="muted" style={{ fontSize: 14 }}>이 달 기록이 없어요</li>}
+            {accts && !accts.length && <li className="muted" style={{ fontSize: 14 }}>이번 달 기록이 없습니다</li>}
           </ul>
         </section>
 

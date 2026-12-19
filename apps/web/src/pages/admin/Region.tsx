@@ -3,6 +3,7 @@ import { WebShell } from '../../layouts/WebShell';
 import { ADMIN_NAV } from '../../layouts/nav';
 import { supabase } from '../../lib/supabase';
 import { won } from '../../lib/fmt';
+import { useSession } from '../../lib/session';
 import { monthRange, thisMonth } from '../w/Records';
 
 interface Cell { dept: string; city: string; receipt_count: number; total: number }
@@ -21,11 +22,12 @@ export default function Page() {
   const [cells, setCells] = useState<Cell[] | null>(null);
   const [dept, setDept] = useState('');
 
+  const uid = useSession().session?.user.id; // 데모 링크는 로그인보다 화면이 먼저 뜬다
   useEffect(() => {
-    if (!/^\d{4}-\d{2}$/.test(month)) return;
+    if (!uid || !/^\d{4}-\d{2}$/.test(month)) return;
     supabase.from('spending_by_city').select('dept, city, receipt_count, total').eq('month', monthRange(month)[0])
       .then(({ data }) => setCells((data ?? []) as Cell[]));
-  }, [month]);
+  }, [month, uid]);
 
   const all = cells ?? [];
   const depts = useMemo(() => roll(all, 'dept'), [all]);

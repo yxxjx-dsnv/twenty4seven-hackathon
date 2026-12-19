@@ -21,8 +21,7 @@ export function WebShell({ nav, admin = false, children }: { nav: NavItem[]; adm
   return (
     <Root className="web" style={{ width: '100%', minHeight: '100vh', display: 'grid', gridTemplateColumns: '196px minmax(0, 1fr)', gridTemplateRows: '56px 1fr' }}>
       <header className="topbar" style={{ gridColumn: '1 / 3' }}>
-        <a href="/" className="brand"><span className="logo" role="img" aria-label="enscape"></span>재무팀</a>
-        <span className="muted" style={{ fontSize: 14 }}>{admin ? '재무회계팀' : '사원'}</span>
+        <a href="/" className="brand"><span className="logo" role="img" aria-label="enscape"></span>{admin ? '재무 관리' : '경비'}</a>
         <span style={{ flex: 1 }} />
         {profile && <span style={{ fontSize: 14, color: 'var(--ink)' }}>{profile.dept} {profile.name}</span>}
         <button type="button" className="btn line" onClick={async () => { await signOut(); go('/'); }}>나가기</button>

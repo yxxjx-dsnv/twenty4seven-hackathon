@@ -5,7 +5,8 @@ import { WebShell } from '../../layouts/WebShell';
 import { ADMIN_NAV } from '../../layouts/nav';
 import { supabase, type MobileReceipt, type Profile } from '../../lib/supabase';
 import { won, day } from '../../lib/fmt';
-import { monthRange, thisMonth, stamp, Photo, STATUS_CLS, STATUS_TXT } from '../w/Records';
+import { useSession } from '../../lib/session';
+import { latestMonth, thisMonth, stamp, Photo, STATUS_CLS, STATUS_TXT } from '../w/Records';
 
 const ic = { size: 18, strokeWidth: 1.5 };
 const lbl = { display: 'block', marginBottom: 4, fontSize: 13, lineHeight: '20px', fontWeight: 500, color: 'var(--ink-3)' } as const;
@@ -22,9 +23,9 @@ export function analyze(r: MobileReceipt): Check[] {
     ? { name: '사업자번호', cls: foreign(r) ? 's-mute' : 's-warn', short: '없음', text: foreign(r) ? '해외 가맹점' : '영수증에 사업자번호 없음' }
     : isValidBizNo(r.biz_no) ? { name: '사업자번호', cls: 's-ok', short: '맞음', text: `${formatBizNo(r.biz_no)} 국세청 검증번호 맞음` }
     : { name: '사업자번호', cls: 's-bad', short: '틀림', text: `${formatBizNo(r.biz_no) ?? r.biz_no} 검증번호 틀림` };
-  const sum: Check = foreign(r) ? { name: '결제금액', cls: 's-mute', short: '해외', text: '해외 결제, 원화 결제액 전액 비용' }
-    : diff === 0 ? { name: '결제금액', cls: 's-ok', short: '맞음', text: `${won(supply)} + ${won(vat)} + ${won(exempt + other)} = ${won(r.amount)}` }
-    : { name: '결제금액', cls: 's-bad', short: `${won(Math.abs(diff))}원 차`, text: `구성 합 ${won(parts)}원, 결제금액 ${won(r.amount)}원 (${won(Math.abs(diff))}원 ${diff > 0 ? '모자람' : '넘침'})` };
+  const sum: Check = foreign(r) ? { name: '금액 검산', cls: 's-mute', short: '해외', text: '해외 결제, 원화 결제액 전액 비용' }
+    : diff === 0 ? { name: '금액 검산', cls: 's-ok', short: '맞음', text: `${won(supply)} + ${won(vat)} + ${won(exempt + other)} = ${won(r.amount)}` }
+    : { name: '금액 검산', cls: 's-bad', short: `${won(Math.abs(diff))}원 차`, text: `구성 합 ${won(parts)}원, 결제금액 ${won(r.amount)}원 (${won(Math.abs(diff))}원 ${diff > 0 ? '모자람' : '넘침'})` };
   const split: Check = foreign(r) ? { name: '과세 구분', cls: 's-mute', short: '해외', text: '부가세 0' }
     : vat > 0 && exempt > 0 ? { name: '과세 구분', cls: 's-info', short: '과세+면세', text: `과세 ${won(supply)}원, 면세 ${won(exempt)}원` }
     : exempt > 0 ? { name: '과세 구분', cls: 's-info', short: '면세', text: `면세 ${won(exempt)}원` }
@@ -38,30 +39,38 @@ export function analyze(r: MobileReceipt): Check[] {
   return [biz, sum, split, rate];
 }
 
+/** AI가 표시한 영수증: 서버 메모가 있거나 4가지 검사 중 틀린 것이 있다 */
+export const isFlagged = (r: MobileReceipt) => (r.ai_checks?.length ?? 0) > 0 || analyze(r).some((c) => c.cls === 's-bad');
+
 export default function Page() {
   const qs = new URLSearchParams(location.search);
-  const [month, setMonth] = useState(qs.get('month') || thisMonth());
+  // month: 'YYYY-MM' 또는 '' (전체 기간). 링크에서는 month=all
+  const [month, setMonth] = useState(qs.get('month') === 'all' ? '' : qs.get('month') || thisMonth());
   const [status, setStatus] = useState<'' | MobileReceipt['review_status']>((qs.get('status') as MobileReceipt['review_status']) || '');
-  const [dept, setDept] = useState('');
+  const [dept, setDept] = useState(qs.get('dept') ?? '');
   const [flagged, setFlagged] = useState(qs.get('flag') === 'ai');
-  const [rows, setRows] = useState<MobileReceipt[] | null>(null);
+  const [all, setAll] = useState<MobileReceipt[] | null>(null);
   const [people, setPeople] = useState<Record<string, Profile>>({});
   const [open, setOpen] = useState<string | null>(null);
 
-  useEffect(() => { supabase.from('profiles').select('*').then(({ data }) => setPeople(Object.fromEntries((data ?? []).map((p) => [p.id, p as Profile])))); }, []);
+  const uid = useSession().session?.user.id; // 데모 링크는 로그인보다 화면이 먼저 뜬다: 로그인 뒤 읽어야 RLS를 통과한다
   useEffect(() => {
-    if (!/^\d{4}-\d{2}$/.test(month)) return;
-    const [from, to] = monthRange(month);
-    supabase.from('mobile_receipts').select('*').gte('used_at', from).lt('used_at', to)
-      .order('used_at', { ascending: false }).order('used_time', { ascending: false })
-      .then(({ data }) => setRows((data ?? []) as MobileReceipt[]));
-  }, [month]);
+    if (!uid) return;
+    supabase.from('profiles').select('*').then(({ data }) => setPeople(Object.fromEntries((data ?? []).map((p) => [p.id, p as Profile]))));
+    supabase.from('mobile_receipts').select('*').order('used_at', { ascending: false }).order('used_time', { ascending: false })
+      .then(({ data }) => setAll((data ?? []) as MobileReceipt[]));
+  }, [uid]);
+  // 이번 달 영수증이 없으면 (월초 정산 때) 영수증이 있는 가장 최근 달을 연다
+  useEffect(() => { if (all && !qs.get('month')) setMonth(latestMonth(all)); }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
+  const months = useMemo(() => [...new Set([thisMonth(), ...(all ?? []).map((r) => r.used_at.slice(0, 7))])].sort().reverse(), [all]);
+  const rows = useMemo(() => (all ? all.filter((r) => !month || r.used_at.startsWith(month)) : null), [all, month]);
 
   const depts = useMemo(() => [...new Set((rows ?? []).map((r) => r.dept))].sort(), [rows]);
-  const list = useMemo(() => (rows ?? []).filter((r) => (!status || r.review_status === status) && (!dept || r.dept === dept)
-    && (!flagged || (r.ai_checks?.length ?? 0) > 0 || analyze(r).some((c) => c.cls === 's-bad'))), [rows, status, dept, flagged]);
+  const base = useMemo(() => (rows ?? []).filter((r) => (!dept || r.dept === dept) && (!flagged || isFlagged(r))), [rows, dept, flagged]);
+  const list = useMemo(() => base.filter((r) => !status || r.review_status === status), [base, status]);
   const idx = list.findIndex((r) => r.id === open);
-  const count = (s: MobileReceipt['review_status']) => (rows ?? []).filter((r) => r.review_status === s && (!dept || r.dept === dept)).length;
+  const count = (s: '' | MobileReceipt['review_status']) => (s ? base.filter((r) => r.review_status === s).length : base.length);
+  const mlabel = month ? `${Number(month.slice(5))}월` : '전체 기간';
 
   // 등록된 영수증 전체(부서 필터만 적용)에 AI 분석 4가지와 지역 추출을 돌린 요약
   const ai = useMemo(() => {
@@ -73,8 +82,8 @@ export default function Page() {
       total: rs.length,
       cells: [
         { k: '사업자번호', bad: n(0, 's-bad'), sub: `맞음 ${n(0, 's-ok')}, 없음 ${n(0, 's-warn') + n(0, 's-mute')}` },
-        { k: '결제금액', bad: n(1, 's-bad'), sub: `맞음 ${n(1, 's-ok')}, 해외 ${n(1, 's-mute')}` },
-        { k: '과세/면세', bad: n(2, 's-warn'), sub: `과세 ${has(2, '과세')}, 면세 ${has(2, '면세') + has(2, '과세+면세')}, 해외 ${n(2, 's-mute')}` },
+        { k: '금액 검산', bad: n(1, 's-bad'), sub: `맞음 ${n(1, 's-ok')}, 해외 ${n(1, 's-mute')}` },
+        { k: '과세 구분', bad: n(2, 's-warn'), sub: `과세 ${has(2, '과세')}, 면세 ${has(2, '면세') + has(2, '과세+면세')}, 해외 ${n(2, 's-mute')}` },
         { k: '부가세 10%', bad: n(3, 's-bad'), sub: `공급가액 대비 맞음 ${n(3, 's-ok')}` },
       ],
       cities: new Set(rs.map((r) => r.city).filter(Boolean)).size,
@@ -82,7 +91,7 @@ export default function Page() {
     };
   }, [rows, dept]);
 
-  const reviewed = (r: MobileReceipt) => setRows((rs) => rs!.map((x) => (x.id === r.id ? r : x)));
+  const reviewed = (r: MobileReceipt) => setAll((rs) => rs!.map((x) => (x.id === r.id ? r : x)));
 
   return (
     <WebShell nav={ADMIN_NAV} admin>
@@ -92,7 +101,12 @@ export default function Page() {
             <span className="ttl" style={{ fontSize: 15, lineHeight: '22px' }}>필터</span>
             <button type="button" onClick={() => { setMonth(thisMonth()); setStatus(''); setDept(''); setFlagged(false); }} style={{ padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: 13, lineHeight: '20px', fontWeight: 500, color: 'var(--ink-3)', cursor: 'pointer' }}>초기화</button>
           </div>
-          <div><label htmlFor="f-month" style={lbl}>결제 월</label><input id="f-month" type="month" className="inp" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
+          <div><label htmlFor="f-month" style={lbl}>결제 월</label>
+            <select id="f-month" className="inp" value={month} onChange={(e) => { setMonth(e.target.value); setOpen(null); }} style={{ cursor: 'pointer' }}>
+              <option value="">전체 기간</option>
+              {months.map((m) => <option key={m} value={m}>{m.slice(0, 4)}년 {Number(m.slice(5))}월</option>)}
+            </select>
+          </div>
           <div><label htmlFor="f-dept" style={lbl}>부서</label>
             <select id="f-dept" className="inp" value={dept} onChange={(e) => setDept(e.target.value)} style={{ cursor: 'pointer' }}>
               <option value="">전체</option>
@@ -100,9 +114,9 @@ export default function Page() {
             </select>
           </div>
           <div><span style={lbl}>검토 상태</span>
-            <div className="seg" role="tablist" aria-label="검토 상태" style={{ display: 'flex' }}>
+            <div className="seg" role="tablist" aria-label="검토 상태" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
               {(['', '대기', '확인', '반려'] as const).map((s) => (
-                <button key={s} type="button" role="tab" aria-selected={status === s} onClick={() => setStatus(s)} style={{ flex: 1, justifyContent: 'center', padding: '0 6px' }}>{s || '전체'}</button>
+                <button key={s} type="button" role="tab" aria-selected={status === s} onClick={() => setStatus(s)} style={{ justifyContent: 'space-between', padding: '0 10px' }}>{s || '전체'}<span style={{ fontWeight: 500, opacity: 0.8, fontVariantNumeric: 'tabular-nums' }}>{all ? count(s) : ''}</span></button>
               ))}
             </div>
           </div>
@@ -114,27 +128,23 @@ export default function Page() {
         <div style={{ minWidth: 0, padding: 32, display: 'flex', flexDirection: 'column', gap: 24 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
             <h1 className="ttl" style={{ margin: 0, fontSize: 24, lineHeight: '32px' }}>사원 영수증</h1>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-              <span className="st s-mute">대기 {count('대기')}</span>
-              <span className="st s-ok">확인 {count('확인')}</span>
-              <span className="st s-bad">반려 {count('반려')}</span>
-            </div>
+            {all && <span style={{ fontSize: 14, lineHeight: '20px', color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>{mlabel} {status ? STATUS_TXT[status] : '전체'} {list.length}건, {won(list.reduce((a, r) => a + r.amount, 0))}원</span>}
           </div>
 
           <section className="panel" aria-labelledby="h-ai" style={{ padding: 20 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
               <h2 id="h-ai" className="ttl" style={{ margin: 0, fontSize: 16, lineHeight: '24px' }}>AI 분석</h2>
-              <span className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>{Number(month.slice(5))}월에 등록된 영수증 {ai.total}장 전체</span>
+              <span className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>{mlabel}{dept && ` ${dept}`} 영수증 {ai.total}장</span>
             </div>
-            <dl style={{ margin: '12px 0 0', display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 0 }}>
-              {ai.cells.map((c, i) => (
-                <div key={c.k} style={{ padding: i ? '0 16px' : '0 16px 0 0', borderLeft: i ? '1px solid var(--line08)' : undefined }}>
+            <dl style={{ margin: '12px 0 0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(104px, 1fr))', gap: '16px 20px' }}>
+              {ai.cells.map((c) => (
+                <div key={c.k}>
                   <dt className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>{c.k}</dt>
                   <dd style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px', fontWeight: 600, color: c.bad ? 'var(--bad-ink)' : 'var(--ink)' }}>{c.bad ? `이상 ${c.bad}` : '이상 없음'}</dd>
                   <dd className="muted" style={{ margin: 0, fontSize: 12, lineHeight: '18px' }}>{c.sub}</dd>
                 </div>
               ))}
-              <div style={{ padding: '0 0 0 16px', borderLeft: '1px solid var(--line08)' }}>
+              <div>
                 <dt className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>사용 지역</dt>
                 <dd style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px', fontWeight: 600, color: 'var(--ink)' }}>{ai.cities}개 시</dd>
                 <dd className="muted" style={{ margin: 0, fontSize: 12, lineHeight: '18px' }}>주소에서 {ai.located}장</dd>
@@ -142,35 +152,35 @@ export default function Page() {
             </dl>
           </section>
 
-          <section className="panel" aria-label="영수증 목록" style={{ overflow: 'hidden' }}>
+          <section className="panel" aria-label="영수증 목록" style={{ overflowX: 'auto' }}>
             <table className="tbl" style={{ fontSize: 14 }}>
               <thead><tr>
                 <th scope="col">결제일</th>
                 <th scope="col">사원</th>
                 <th scope="col">거래처</th>
                 <th scope="col" className="num">결제금액 (원)</th>
-                <th scope="col">사업자번호</th>
-                <th scope="col">합계</th>
-                <th scope="col">과세 구분</th>
-                <th scope="col">부가세 10%</th>
                 <th scope="col">검토</th>
+                <th scope="col">AI 검사</th>
               </tr></thead>
               <tbody>
-                {rows && list.length === 0 && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center', padding: 40 }}>조건에 맞는 영수증이 없습니다</td></tr>}
+                {!rows && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 40 }}>영수증을 불러오는 중</td></tr>}
+                {rows && list.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 40 }}>조건에 맞는 영수증이 없습니다</td></tr>}
                 {list.map((r) => {
-                  const p = people[r.owner_id], cs = analyze(r), notes = r.ai_checks?.length ?? 0;
+                  const p = people[r.owner_id], notes = r.ai_checks?.length ?? 0, issues = analyze(r).filter((c) => c.cls === 's-bad' || c.cls === 's-warn');
                   return (
                     <tr key={r.id} aria-selected={r.id === open} onClick={() => setOpen(r.id)} style={{ cursor: 'pointer' }}>
                       <td>{day(r.used_at)}</td>
                       <td><span style={{ display: 'block', color: 'var(--ink)' }}>{p?.name ?? r.emp_no}</span><span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>{r.dept}</span></td>
-                      <td style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <td style={{ minWidth: 140, whiteSpace: 'normal' }}>
                         <button type="button" onClick={() => setOpen(r.id)} style={{ padding: 0, border: 0, background: 'transparent', font: 'inherit', fontWeight: 500, color: 'var(--ink)', cursor: 'pointer' }}>{r.merchant}</button>
                         {foreign(r) && r.merchant_name_ko && <span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>{r.merchant_name_ko}</span>}
                         {notes > 0 && <span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>AI 메모 {notes}건</span>}
                       </td>
                       <td className="num" style={{ color: 'var(--ink)' }}>{won(r.amount)}</td>
-                      {cs.map((c) => <td key={c.name}><span className={`st ${c.cls}`} style={{ fontSize: 13 }}>{c.short}</span></td>)}
-                      <td><span className={`tag ${STATUS_CLS[r.review_status]}`}>{r.review_status}</span></td>
+                      <td><span className={`tag ${STATUS_CLS[r.review_status]}`}>{STATUS_TXT[r.review_status]}</span></td>
+                      <td style={{ whiteSpace: 'normal', minWidth: 140, fontSize: 13, lineHeight: '18px' }}>{issues.length
+                        ? issues.map((c, i) => <span key={c.name} style={{ fontWeight: 600, color: c.cls === 's-bad' ? 'var(--bad-ink)' : 'var(--warn-ink)' }}>{i ? ', ' : ''}{c.name} {c.short}</span>)
+                        : <span className="muted">이상 없음</span>}</td>
                     </tr>
                   );
                 })}

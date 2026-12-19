@@ -33,8 +33,8 @@ export default function History() {
     if (searching && term) x = x.or(['merchant', 'merchant_name_ko', 'merchant_address', 'place_name', 'city'].map((c) => `${c}.ilike.%${term}%`).join(','));
     return x;
   }, [range.from, range.to, searching, city, term]);
-  const [cityRows] = useMine((x) => x.not('city', 'is', null), []);
-  const cities = [...new Set((cityRows ?? []).map((r) => r.city!))];
+  const [everyRow] = useMine(); // 지도와 지역 목록은 달과 상관없이 전체 기록으로
+  const cities = [...new Set((everyRow ?? []).filter((r) => r.city).map((r) => r.city!))];
 
   const all = rows ?? [];
   const warn = (r: MobileReceipt) => status(r).cls === 's-warn' || status(r).cls === 's-bad';
@@ -52,7 +52,7 @@ export default function History() {
     </div>
   );
 
-  if (mode === 'map') return <MapView rows={all} seg={seg} onSearch={() => { setSearching(true); setMode('list'); }} label={searching ? '검색 결과' : `${m}월`} />;
+  if (mode === 'map') return <MapView rows={searching ? all : everyRow ?? []} seg={seg} onSearch={() => { setSearching(true); setMode('list'); }} label={searching ? '검색 결과' : '전체 기간'} />;
 
   return (
     <MobileShell>
@@ -78,8 +78,8 @@ export default function History() {
           <Link to="/m/memory" className="panel" style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '12px 20px 0', padding: '14px 16px', color: 'inherit' }}>
             <span className="t-ic" style={{ width: 40, height: 40 }}><MapPin {...I} /></span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontWeight: 600, color: 'var(--ink)' }}>지역별 추억</span>
-              <span className="muted" style={{ display: 'block', fontSize: 13, lineHeight: '18px' }}>{cities.length ? cities.map(shortCity).join(', ') : '다녀온 곳별로 모아 보기'}</span>
+              <span style={{ display: 'block', fontWeight: 600, color: 'var(--ink)' }}>지역별 사용 내역</span>
+              <span className="muted" style={{ display: 'block', fontSize: 13, lineHeight: '18px' }}>{cities.length ? cities.map(shortCity).join(', ') : '사용 지역별로 보기'}</span>
             </span>
             <span className="muted" style={{ display: 'inline-flex' }}><ChevronRight {...I} /></span>
           </Link>
@@ -135,7 +135,9 @@ const SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 
 function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: React.ReactNode; onSearch: () => void; label: string }) {
   // 약 1km 단위로 같은 곳을 묶는다
-  const groups = [...rows.filter((r) => r.lat != null && r.lng != null).reduce((mp, r) => {
+  // GPS 없이 올린 기록은 영수증 주소의 도시 중심에 둔다
+  const placed = rows.map((r) => (r.lat != null && r.lng != null ? r : { ...r, ...cityPos(r.city) })).filter((r) => r.lat != null && r.lng != null);
+  const groups = [...placed.reduce((mp, r) => {
     const k = `${r.lat!.toFixed(2)},${r.lng!.toFixed(2)}`;
     const g = mp.get(k) ?? { k, lat: 0, lng: 0, rows: [] as MobileReceipt[] };
     g.rows.push(r); g.lat += r.lat!; g.lng += r.lng!;
@@ -214,20 +216,32 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
           <section className="sheet" aria-labelledby="mem-t" style={{ padding: '8px 20px 112px', zIndex: 500 }}>
             <div className="grab" />
             <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: '18px' }}>{cur.rows[0].city ?? '지역 미상'}</p>
-            <h2 id="mem-t" className="ttl" style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px' }}>{cur.rows[0].city ? `${shortCity(cur.rows[0].city)}에서의 ${days}일` : placeName(cur.rows[0])}</h2>
+            <h2 id="mem-t" className="ttl" style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px' }}>{cur.rows[0].city ? `${shortCity(cur.rows[0].city)} ${days}일 사용` : placeName(cur.rows[0])}</h2>
             <p style={{ display: 'flex', gap: 12, margin: '8px 0 0', fontSize: 14, lineHeight: '20px' }}>
               <span>{period(cityRows.at(-1)?.used_at ?? cur.rows[0].used_at, cityRows[0]?.used_at ?? cur.rows[0].used_at)}</span>
               <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{won(sum(cityRows.length ? cityRows : cur.rows, 'expense_amount'))}원</span>
             </p>
-            <Link to={`/m/memory${cur.rows[0].city ? `?city=${encodeURIComponent(cur.rows[0].city)}` : ''}`} className="btn btn-m pri" style={{ marginTop: 16 }}>모아보기</Link>
+            <Link to={`/m/memory${cur.rows[0].city ? `?city=${encodeURIComponent(cur.rows[0].city)}&from=map` : ''}`} className="btn btn-m pri" style={{ marginTop: 16 }}>내역 보기</Link>
           </section>
         ) : (
-          <section className="sheet" style={{ padding: '8px 20px 112px', zIndex: 500 }}><div className="grab" /><p className="muted" style={{ margin: 0, textAlign: 'center' }}>위치가 저장된 기록이 없어요</p></section>
+          <section className="sheet" style={{ padding: '8px 20px 112px', zIndex: 500 }}><div className="grab" /><p className="muted" style={{ margin: 0, textAlign: 'center' }}>위치가 저장된 기록이 없습니다</p></section>
         )}
       </div>
     </MobileShell>
   );
 }
+
+// ponytail: 도시 중심 좌표 고정표(외부 지오코딩 안 씀). 없는 도시는 지도에서 빠진다, 늘면 여기에 추가
+const CITY: Record<string, [number, number]> = {
+  서울: [37.5665, 126.978], 부산: [35.1796, 129.0756], 대구: [35.8714, 128.6014], 인천: [37.4563, 126.7052], 광주: [35.1595, 126.8526],
+  대전: [36.3504, 127.3845], 울산: [35.5384, 129.3114], 세종: [36.48, 127.289], 수원: [37.2636, 127.0286], 고양: [37.6584, 126.832],
+  용인: [37.2411, 127.1776], 성남: [37.42, 127.1267], 화성: [37.1995, 126.8312], 안성: [37.008, 127.2797], 오산: [37.1499, 127.0775],
+  평택: [36.9921, 127.1129], 안산: [37.3219, 126.8309], 시흥: [37.38, 126.803], 파주: [37.76, 126.78], 천안: [36.8151, 127.1139],
+  아산: [36.7898, 127.0018], 청주: [36.6424, 127.489], 익산: [35.9483, 126.9577], 전주: [35.8242, 127.148], 김천: [36.1398, 128.1136],
+  구미: [36.1195, 128.3446], 포항: [36.019, 129.3435], 창원: [35.228, 128.6811], 양산: [35.335, 129.0373], 김해: [35.2285, 128.8894],
+  고성: [34.973, 128.3223], 함양: [35.5205, 127.7251], 제주: [33.4996, 126.5312], 도쿄: [35.6762, 139.6503], 오사카: [34.6937, 135.5023],
+};
+const cityPos = (c: string | null) => { const p = c ? CITY[shortCity(c)] : undefined; return p ? { lat: p[0], lng: p[1] } : {}; };
 
 const placeName = (r: MobileReceipt) => r.place_name || r.merchant_name_ko || r.merchant;
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

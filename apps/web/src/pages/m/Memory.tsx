@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
-import { Check, FileSpreadsheet, Users } from 'lucide-react';
+import { Check, ChevronRight, FileSpreadsheet, Users } from 'lucide-react';
 import { MobileShell } from '../../layouts/MobileShell';
 import type { MobileReceipt } from '../../lib/supabase';
 import { useSession } from '../../lib/session';
@@ -13,7 +13,7 @@ function Group({ city, rows, name, solo }: { city: string; rows: MobileReceipt[]
   const dates = [...new Set(rows.map((r) => r.used_at))].sort();
   const total = sum(rows, 'expense_amount');
   const cats = [...rows.reduce((m, r) => m.set(r.sub_account || r.account || '미분류', (m.get(r.sub_account || r.account || '미분류') ?? 0) + r.expense_amount), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
-  const title = city === NONE ? '위치 없는 기록' : `${shortCity(city)}에서의 추억`;
+  const title = city === NONE ? '위치 없는 기록' : `${shortCity(city)} 사용 내역`;
   const H = solo ? 'h1' : 'h2';
   const id = `g-${city}`;
 
@@ -78,6 +78,7 @@ function Group({ city, rows, name, solo }: { city: string; rows: MobileReceipt[]
 export default function Memory() {
   const [sp] = useSearchParams();
   const only = sp.get('city');
+  const fromMap = sp.get('from') === 'map';
   const { profile } = useSession();
   const [rows] = useMine();
 
@@ -88,9 +89,32 @@ export default function Memory() {
   return (
     <MobileShell>
       <div style={{ padding: '44px 20px 32px' }}>
-        <Back to={only ? '/m/history?view=map' : '/m/history'} label={only ? '지도로' : '기록으로'} />
-        {groups.map(([c, g]) => <Group key={c} city={c} rows={g} name={profile?.name ?? ''} solo={!!only} />)}
-        {rows && !groups.length && <p className="muted" style={{ marginTop: 24 }}>기록이 없어요</p>}
+        <Back to={fromMap ? '/m/history?view=map' : only ? '/m/memory' : '/m/history'} label={fromMap ? '지도로' : only ? '지역 목록으로' : '기록으로'} />
+        {only ? (
+          groups.map(([c, g]) => <Group key={c} city={c} rows={g} name={profile?.name ?? ''} solo />)
+        ) : (<>
+          {/* 지역 목록을 먼저 보여 주고, 누르면 그 지역의 날짜별 기록으로 */}
+          <h1 className="ttl" style={{ margin: '8px 0 0', fontSize: 28, lineHeight: '36px' }}>지역별 사용 내역</h1>
+          {rows && <p className="muted" style={{ margin: '4px 0 0', fontSize: 15, lineHeight: '22px' }}>{groups.length}곳, {rows.length}건</p>}
+          <ul style={{ listStyle: 'none', margin: '20px -20px 0', padding: 0, borderTop: '1px solid var(--line08)' }}>
+            {groups.map(([c, g]) => {
+              const dates = [...new Set(g.map((r) => r.used_at))].sort();
+              return (
+                <li key={c} style={{ borderBottom: '1px solid var(--line08)' }}>
+                  <Link to={`/m/memory?city=${encodeURIComponent(c)}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 20px', color: 'inherit' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 500, fontSize: 16, lineHeight: '24px', color: 'var(--ink)' }}>{c === NONE ? '위치 없는 기록' : shortCity(c)}</div>
+                      <div className="muted" style={{ fontSize: 13, lineHeight: '18px' }}>{dates.length}일, {g.length}건, {period(dates[0], dates.at(-1)!)}</div>
+                    </div>
+                    <div style={{ flex: 'none', fontWeight: 600, color: 'var(--ink)' }}>{won(sum(g, 'expense_amount'))}원</div>
+                    <ChevronRight {...I} style={{ flex: 'none', color: 'var(--ink-3)' }} />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>)}
+        {rows && !groups.length && <p className="muted" style={{ marginTop: 24 }}>기록이 없습니다</p>}
       </div>
     </MobileShell>
   );

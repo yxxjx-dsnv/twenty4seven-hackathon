@@ -77,7 +77,7 @@ export default function Detail() {
     return { accts: (a.data ?? []) as Acct[], projs: (p.data ?? []) as Proj[] };
   }, []);
 
-  if (r === 'none') return <MobileShell tab={false}><div style={{ padding: '44px 20px' }}><Back /><p className="muted">기록을 찾을 수 없어요</p></div></MobileShell>;
+  if (r === 'none') return <MobileShell tab={false}><div style={{ padding: '44px 20px' }}><Back /><p className="muted">기록을 찾을 수 없습니다</p></div></MobileShell>;
   if (!row) return <MobileShell tab={false}><div /></MobileShell>;
 
   const mine = row.owner_id === session?.user.id;
@@ -161,8 +161,18 @@ export default function Detail() {
             <Row k="인원">{companions.length + 1}명 (나{companions.map((c) => `, ${c.name}${c.external && c.company ? `(${c.company})` : ''}`).join('')})</Row>
             <Row k="사용 목적">{row.purpose || '없음'}</Row>
             <Row k="검토 상태"><span className={`st ${row.review_status === '확인' ? 's-ok' : row.review_status === '반려' ? 's-bad' : 's-mute'}`}>{row.review_status}</span></Row>
-            {row.review_note && <Row k="검토 메모">{row.review_note}</Row>}
           </dl>
+          {/* 재무팀 메모는 길어서 오른쪽 정렬 한 칸 대신 전체 폭에 한 줄씩 끊어 보여 준다 */}
+          {row.review_note && (
+            <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 12, background: 'var(--sel)' }}>
+              <div className="muted" style={lbl}>재무팀 메모</div>
+              <ul style={{ margin: '6px 0 0', padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {row.review_note.split(/[.,]\s+/).map((t) => t.replace(/\.$/, '').trim()).filter(Boolean).map((t, i) => (
+                  <li key={i} className={/불일치/.test(t) ? 's-bad' : undefined} style={{ fontSize: 14, lineHeight: '20px', color: /불일치/.test(t) ? undefined : 'var(--ink)', overflowWrap: 'anywhere' }}>{t}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
         <section className="panel" aria-labelledby="log-h" style={{ marginTop: 16, padding: 20 }}>

@@ -14,6 +14,16 @@ const foot = { background: 'var(--surface-2)', borderTop: '1px solid var(--line0
 
 export const thisMonth = () => new Date().toLocaleDateString('sv-SE').slice(0, 7);
 /** 이번 달에 영수증이 없으면 영수증이 있는 가장 최근 달 (월초에 지난달을 정산할 때) */
+// 관리자 화면은 3초마다, 창으로 돌아올 때마다 다시 읽는다 (사원이 방금 올린 영수증이 새로고침 없이 보이도록)
+export function useTick(ms = 3000) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const t = () => setN((x) => x + 1), id = setInterval(t, ms);
+    addEventListener('focus', t);
+    return () => { clearInterval(id); removeEventListener('focus', t); };
+  }, [ms]);
+  return n;
+}
 export const latestMonth = (rows: { used_at: string }[] | null) => { const t = thisMonth(), ms = (rows ?? []).map((r) => r.used_at.slice(0, 7)).filter((m) => m <= t).sort(); return !ms.length || ms.includes(t) ? t : ms[ms.length - 1]; };
 /** '2026-12' → ['2026-12-01', '2027-01-01'] */
 export function monthRange(m: string): [string, string] {

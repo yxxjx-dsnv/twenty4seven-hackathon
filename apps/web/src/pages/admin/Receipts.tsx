@@ -6,7 +6,7 @@ import { ADMIN_NAV } from '../../layouts/nav';
 import { supabase, type MobileReceipt, type Profile } from '../../lib/supabase';
 import { won, day } from '../../lib/fmt';
 import { useSession } from '../../lib/session';
-import { latestMonth, thisMonth, stamp, Photo, STATUS_CLS, STATUS_TXT } from '../w/Records';
+import { useTick, thisMonth, stamp, Photo, STATUS_CLS, STATUS_TXT } from '../w/Records';
 
 const ic = { size: 18, strokeWidth: 1.5 };
 const lbl = { display: 'block', marginBottom: 4, fontSize: 13, lineHeight: '20px', fontWeight: 500, color: 'var(--ink-3)' } as const;
@@ -45,7 +45,8 @@ export const isFlagged = (r: MobileReceipt) => (r.ai_checks?.length ?? 0) > 0 ||
 export default function Page() {
   const qs = new URLSearchParams(location.search);
   // month: 'YYYY-MM' 또는 '' (전체 기간). 링크에서는 month=all
-  const [month, setMonth] = useState(qs.get('month') === 'all' ? '' : qs.get('month') || thisMonth());
+  // 처음에는 전체 기간: 사원이 방금 올린 영수증이 결제 달과 상관없이 맨 위에 보이도록
+  const [month, setMonth] = useState(qs.get('month') === 'all' ? '' : qs.get('month') || '');
   const [status, setStatus] = useState<'' | MobileReceipt['review_status']>((qs.get('status') as MobileReceipt['review_status']) || '');
   const [dept, setDept] = useState(qs.get('dept') ?? '');
   const [flagged, setFlagged] = useState(qs.get('flag') === 'ai');
@@ -54,14 +55,13 @@ export default function Page() {
   const [open, setOpen] = useState<string | null>(null);
 
   const uid = useSession().session?.user.id; // 데모 링크는 로그인보다 화면이 먼저 뜬다: 로그인 뒤 읽어야 RLS를 통과한다
+  const tick = useTick();
   useEffect(() => {
     if (!uid) return;
     supabase.from('profiles').select('*').then(({ data }) => setPeople(Object.fromEntries((data ?? []).map((p) => [p.id, p as Profile]))));
-    supabase.from('mobile_receipts').select('*').order('used_at', { ascending: false }).order('used_time', { ascending: false })
+    supabase.from('mobile_receipts').select('*').order('created_at', { ascending: false }) // 방금 올린 영수증이 맨 위
       .then(({ data }) => setAll((data ?? []) as MobileReceipt[]));
-  }, [uid]);
-  // 이번 달 영수증이 없으면 (월초 정산 때) 영수증이 있는 가장 최근 달을 연다
-  useEffect(() => { if (all && !qs.get('month')) setMonth(latestMonth(all)); }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [uid, tick]);
   const months = useMemo(() => [...new Set([thisMonth(), ...(all ?? []).map((r) => r.used_at.slice(0, 7))])].sort().reverse(), [all]);
   const rows = useMemo(() => (all ? all.filter((r) => !month || r.used_at.startsWith(month)) : null), [all, month]);
 

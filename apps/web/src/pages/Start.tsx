@@ -12,7 +12,9 @@ export default function Start() {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
 
   async function after() {
-    const { data } = await supabase.from('profiles').select('role').single();
+    // 관리자는 모든 프로필을 볼 수 있어서 본인 행으로 좁혀야 한다 (안 좁히면 여러 행이라 실패해 /w로 감)
+    const { data: u } = await supabase.auth.getUser();
+    const { data } = await supabase.from('profiles').select('role').eq('id', u.user?.id ?? '').single();
     go(data?.role === 'admin' ? '/admin' : '/w'); // 관리자 계정은 탭과 상관없이 관리자 화면
   }
   async function run(f: () => Promise<void>) {

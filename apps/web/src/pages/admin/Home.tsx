@@ -6,7 +6,7 @@ import { ADMIN_NAV } from '../../layouts/nav';
 import { supabase, type MobileReceipt } from '../../lib/supabase';
 import { useSession } from '../../lib/session';
 import { won } from '../../lib/fmt';
-import { latestMonth, stamp } from '../w/Records';
+import { latestMonth, stamp, useTick } from '../w/Records';
 import { isFlagged } from './Receipts';
 import { useMatch } from '../../lib/match';
 
@@ -25,11 +25,12 @@ export default function Page() {
   const match = useMatch();
   const m = match.out?.stats;
 
+  const tick = useTick();
   useEffect(() => {
     if (!uid) return;
     supabase.from('mobile_receipts').select('*').then(({ data }) => setAll((data ?? []) as MobileReceipt[]));
     supabase.from('verification_runs').select('*').order('created_at', { ascending: false }).limit(1).maybeSingle().then(({ data }) => setRun(data as Run | null));
-  }, [uid]);
+  }, [uid, tick]);
 
   const as = all ?? [];
   const pending = as.filter((r) => r.review_status === '대기'), rejected = as.filter((r) => r.review_status === '반려');

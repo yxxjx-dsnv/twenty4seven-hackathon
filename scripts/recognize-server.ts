@@ -1,12 +1,13 @@
 // 현장 노트북용 인식 서버. Supabase edge function `recognize`와 같은 요청·응답 형식.
 // 사내 LLM(192.168.x)은 사내 Wi-Fi에서만 닿아서 클라우드 함수가 부를 수 없다. 이 서버를 노트북에서 띄우고
 // 프런트의 VITE_RECOGNIZE_URL을 http://localhost:8787/recognize 로 바꾸면 된다.
-//   RECEIPT_AI=local LLM_KEY=... pnpm recognize:local
+//   LLM_KEY=... pnpm recognize:local   (기본 RECEIPT_AI=local,claude)
 import Anthropic from '@anthropic-ai/sdk';
 import http from 'node:http';
 import { callerFromEnv, extractReceipts, imageSize, type ImageInput } from '../packages/core/src/index.ts';
 
-const caller = callerFromEnv(process.env, () => new Anthropic({ baseURL: 'https://api.anthropic.com' }) as never);
+// 기본 순서: 사내 LLM 먼저, 실패하면 Claude (LLM_KEY가 없으면 바로 Claude).
+const caller = callerFromEnv({ RECEIPT_AI: 'local,claude', ...process.env }, () => new Anthropic({ baseURL: 'https://api.anthropic.com' }) as never);
 const PORT = Number(process.env.PORT ?? 8787);
 const TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const cors = {

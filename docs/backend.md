@@ -223,7 +223,7 @@ const result = verify(vouchers, receipts);  // { findings, counts, corrections }
 | 부서·계정별 | `monthly_spending` |
 | 검증 이력 | `verification_runs`, `findings` |
 
-## 7. AI 전환 (사내 LLM → Claude → OpenAI)
+## 7. AI 전환 (사내 LLM 우선, Claude 백업)
 
 AI 호출은 `packages/core/src/ai.ts` 한곳에 있다. `RECEIPT_AI`에 적은 순서대로 시도하고, 앞 AI가 **접속 실패·시간 초과·오류 응답·JSON 형식 오류**면 다음 AI로 넘어간다. 결과마다 `provider`에 실제로 답한 AI가 남는다.
 
@@ -239,7 +239,24 @@ AI 호출은 `packages/core/src/ai.ts` 한곳에 있다. `RECEIPT_AI`에 적은 
 RECEIPT_AI=local,claude LLM_KEY=sk-student-... pnpm recognize:local   # http://localhost:8787/recognize, 같은 요청·응답 형식
 ```
 
-프런트의 `VITE_RECOGNIZE_URL`만 `http://localhost:8787/recognize`로 바꾸면 된다. 사내 LLM이 끊기면 자동으로 Claude가 답한다.
+**시연·실사용 기본은 사내 LLM이다.** 프런트의 `VITE_RECOGNIZE_URL`을 `http://localhost:8787/recognize`로 두면 사내 LLM이 먼저 답하고, 끊기거나 형식이 틀리면 자동으로 Claude가 답한다(응답 `provider`로 확인). Supabase `recognize` 함수는 클라우드라 사내 LLM에 닿지 않으므로 Claude 전용 예비 경로다.
+
+## 7-1. 체크리스트 추가 항목 (migration `checklist`)
+
+| 기능 | 백엔드 |
+|---|---|
+| 비용처리 금액 | `mobile_receipts.expense_amount` = amount - vat (자동 계산, 공급가액 `supply`와 별도) |
+| 면세·부가세 제외 금액 | `exempt`(면세), `other`(봉투·봉사료 등) |
+| 동반 인원 | `companions` jsonb 배열 `[{emp_no,name,dept}` 또는 `{name,company,external:true}]`, `companion_count` 자동 |
+| 사원 검색 | `rpc('search_employees', { q: '이' })` → `[{emp_no,name,dept}]` (이름·사번·부서, 최대 20) |
+| 프로젝트 | `projects` 테이블(code, name) 목록 → `mobile_receipts.project_code` |
+| 사용 목적 | `accounts`에서 계정과목·세목 선택 → `account`, `sub_account` (+ 자유 메모 `purpose`) |
+| 관리자 검증 확인 (모바일 영수증) | `rpc('review_receipt', { p_id, p_status: '확인'|'반려'|'대기', p_note })` → `review_status`, `reviewed_by`, `reviewed_at`, `review_note` |
+| 관리자 검증 확인 (전표 비교) | `findings` 행에 같은 4칸. 관리자가 만든 실행이라 `update`로 직접 바꾼다 |
+| 영수증 자동 입력 (선택) | `recognize` → 폼 채움 → 사용자 [확인] → `confirmed_at` |
+| 해외 영수증 (선택) | `currency`, `foreign_amount`, `merchant_name_ko`, `items`(원문·번역). 부가세 0, 전액 비용 |
+
+프로젝트·사원 목록은 주최측 API 명세가 오면 그 API로 바꾼다(지금은 목업).
 
 ## 8. 데이터 보호
 

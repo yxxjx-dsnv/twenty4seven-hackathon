@@ -27,7 +27,7 @@ const msim = (r: Receipt, p: Payment) => Math.max(merchantSimilarity(r.merchantN
 /** 부가세를 공제받을 수 없는 이유 (공제 가능하면 null). */
 export function noDeductReason(r: Receipt): string | null {
   if (isForeign(r)) return `${foreignLabel(r)}이라 부가세 공제 대상 아님`;
-  if (r.vatStatus === 'not_shown') return '영수증에 부가세 구분이 없어(간이과세·면세 등) 공제 대상 아님';
+  if (r.vatStatus === 'not_shown') return '영수증에 부가세 구분이 없어(간이과세나 면세 등) 공제 대상 아님';
   if (r.vatStatus === 'printed' && !r.bizNoPrinted) return '영수증에 공급자 사업자등록번호가 없어(카드 승인내역 화면 등) 매입세액 공제 대상 아님';
   return null;
 }
@@ -106,7 +106,7 @@ function compare(r: Receipt, p: Payment): FieldCompare[] {
     out.push(cmpAmount('과세 공급가액', p.supply, sup.value, sup.derived ? '영수증 합계에서 역산' : nd));
     out.push(cmpAmount('부가세', p.vat, vat, nd));
   } else {
-    const note = vat ? `전표에 부가세 행 없음 (영수증 부가세 ${won(vat)}, 불공제 처리로 보임)` : '면세·불공제 결제 (전표에 부가세 행 없음)';
+    const note = vat ? `전표에 부가세 행 없음 (영수증 부가세 ${won(vat)}, 불공제 처리로 보임)` : '면세 또는 불공제 결제 (전표에 부가세 행 없음)';
     out.push({ field: '과세 공급가액', erp: null, receipt: sup.value, result: '해당 없음', note });
     out.push({ field: '부가세', erp: null, receipt: vat, result: '해당 없음', note });
   }
@@ -141,7 +141,7 @@ function explain(r: Receipt, p: Payment, cmp: FieldCompare[], fixes: Correction[
   const parts: string[] = [];
   const by = (f: string) => cmp.find((c) => c.field === f)!;
   const amounts = ['결제금액', '과세 공급가액', '부가세'].map(by).filter((c) => c.result !== '해당 없음');
-  parts.push(amounts.map((c) => (c.result === '불일치' ? `${c.field} 불일치(${signedWon(c.diff!)})` : `${c.field} ${c.result}`)).join(' · ') + '.');
+  parts.push(amounts.map((c) => (c.result === '불일치' ? `${c.field} 불일치(${signedWon(c.diff!)})` : `${c.field} ${c.result}`)).join(', ') + '.');
   const total = by('결제금액');
   if (total.result === '불일치') parts.push(`전표 금액이 영수증보다 ${won(Math.abs(total.diff!))} ${total.diff! > 0 ? '큽니다' : '작습니다'}.`);
   if (r.other) parts.push(`영수증의 ${r.otherNote ?? '기타 금액'}(${won(r.other)})은 비용에는 포함되지만 과세 공급가액에는 들어가지 않습니다.`);
@@ -193,7 +193,7 @@ export function verify(vouchers: Voucher[], receipts: Receipt[]): VerifyResult {
       if (first) {
         findings.push({
           id: `duplicate:${r.id}`, kind: 'duplicate', verdict: '확인 필요', voucherNo: v.voucherNo, receiptId: r.id, paymentId: null, rowNos: [], compares: [], corrections: [], candidates: [], location: r.location,
-          reason: `같은 영수증이 두 번 들어 있습니다(${r.approvalNo ? `승인번호 ${r.approvalNo}` : '같은 일시·금액'}, ${won(r.total)}). 먼저 나온 ${locationLabel(first.location)}만 매칭에 쓰고 이 사진은 중복으로 집계하지 않습니다.`,
+          reason: `같은 영수증이 두 번 들어 있습니다(${r.approvalNo ? `승인번호 ${r.approvalNo}` : '같은 일시와 금액'}, ${won(r.total)}). 먼저 나온 ${locationLabel(first.location)}만 매칭에 쓰고 이 사진은 중복으로 집계하지 않습니다.`,
         });
         continue;
       }
@@ -224,8 +224,8 @@ export function verify(vouchers: Voucher[], receipts: Receipt[]): VerifyResult {
       const hasMismatch = cmp.some((c) => c.result === '불일치');
       const needsCheck = cmp.some((c) => c.result === '확인 필요') || r.checks.length > 0;
       const verdict: Verdict = ambiguous ? '확인 필요' : hasMismatch ? '불일치' : needsCheck ? '확인 필요' : '일치';
-      let reason = verdict === '일치' ? '결제일·거래처·결제금액·과세 공급가액·부가세가 모두 일치합니다.' : explain(rp, p, cmp, fixes, where);
-      if (ambiguous) reason = `금액·날짜가 같은 후보가 여러 건이라 거래를 특정하기 어렵습니다(${[p, ...rivals.map((x) => x.p)].map((x) => x.id).join(', ')}). ` + reason;
+      let reason = verdict === '일치' ? '결제일, 거래처, 결제금액, 과세 공급가액, 부가세가 모두 일치합니다.' : explain(rp, p, cmp, fixes, where);
+      if (ambiguous) reason = `금액과 날짜가 같은 후보가 여러 건이라 거래를 특정하기 어렵습니다(${[p, ...rivals.map((x) => x.p)].map((x) => x.id).join(', ')}). ` + reason;
       if (r.checks.length) reason += ` 판독 검증: ${r.checks.join('; ')}.`;
       if (r.readNotes.length) reason += ` 판독 메모: ${r.readNotes.join('; ')}.`;
       findings.push({

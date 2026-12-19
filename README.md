@@ -76,3 +76,4 @@
 ## 폴더
 
 - `docs/presentation.md` — 발표 템플릿
+- `docs/playbook.md` — 브랜픽 자동화 경험에서 가져올 패턴

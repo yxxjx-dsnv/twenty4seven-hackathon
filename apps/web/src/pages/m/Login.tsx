@@ -35,8 +35,8 @@ export default function Login() {
         </div>
 
         <div style={{ marginTop: 28 }}>
-          <label htmlFor="l-id" className="lbl">사번 또는 회사 이메일</label>
-          <input id="l-id" className="inp mono" autoComplete="username" value={id} onChange={(e) => setId(e.target.value)} required style={{ marginTop: 8 }} />
+          <label htmlFor="l-id" className="lbl">사번</label>
+          <input id="l-id" className="inp mono" autoComplete="username" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value)} required style={{ marginTop: 8 }} />
         </div>
         <div style={{ marginTop: 20 }}>
           <label htmlFor="l-pw" className="lbl">비밀번호</label>

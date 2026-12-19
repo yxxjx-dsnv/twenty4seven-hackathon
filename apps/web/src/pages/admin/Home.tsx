@@ -7,6 +7,7 @@ import { supabase, type MobileReceipt } from '../../lib/supabase';
 import { won } from '../../lib/fmt';
 import { monthRange, thisMonth, stamp } from '../w/Records';
 import { analyze } from './Receipts';
+import { useMatch } from '../../lib/match';
 
 const ic = { size: 18, strokeWidth: 1.5 };
 interface Spend { dept: string; account: string; receipt_count: number; total: number }
@@ -18,6 +19,7 @@ export default function Page() {
   const [rows, setRows] = useState<MobileReceipt[] | null>(null);
   const [spend, setSpend] = useState<Spend[]>([]);
   const [run, setRun] = useState<Run | null>(null);
+  const m = useMatch().out?.stats;
 
   useEffect(() => {
     const [from, to] = monthRange(month);
@@ -106,6 +108,24 @@ export default function Page() {
             </ul>
           </section>
         </div>
+
+        <section className="panel" aria-labelledby="h-match" style={{ padding: '18px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+            <h2 id="h-match" className="ttl" style={{ margin: 0, fontSize: 16, lineHeight: '24px' }}>ERP 전표 대조</h2>
+            <span className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>{m ? `사원 영수증 ${m.receipts}건, 전표 결제 ${m.payments}건, 증빙률 ${Math.round(m.coverage * 1000) / 10}%` : 'ERP 전표를 불러오는 중'}</span>
+          </div>
+          {m && (
+            <dl style={{ margin: 0, display: 'flex', flexShrink: 0 }}>
+              {([['일치율', `${Math.round(m.rate * 1000) / 10}%`, 'var(--ink)'], ['불일치', m.bad, 'var(--bad-ink)'], ['확인 필요', m.check, 'var(--warn-ink)'], ['앱에만', m.appOnly, 'var(--ink)'], ['전표에만', m.erpOnly, 'var(--ink)']] as const).map(([k, v, c], i) => (
+                <div key={k} style={{ whiteSpace: 'nowrap', ...(i ? { padding: '0 16px', borderLeft: '1px solid var(--line08)' } : { paddingRight: 16 }) }}>
+                  <dt className="muted" style={{ fontSize: 13, lineHeight: '18px' }}>{k}</dt>
+                  <dd style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px', fontWeight: 600, color: c, fontVariantNumeric: 'tabular-nums' }}>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <Link className="btn line" to="/admin/match" style={{ flexShrink: 0 }}>전표 대조<ChevronRight {...ic} /></Link>
+        </section>
 
         <section className="panel" aria-labelledby="h-run" style={{ padding: '18px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

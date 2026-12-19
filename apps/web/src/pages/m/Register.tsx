@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { takeHandFile } from '../../lib/handoff';
+import { hasHandFile, takeHandFile } from '../../lib/handoff';
+import { findReceipt, type Box } from '../../lib/detect';
 import { erpVehicles, type Vehicle } from '../../lib/erp';
 import { Link, useNavigate } from 'react-router';
 import { Camera, Check, ChevronLeft, ChevronRight, Image, PenLine, RotateCcw, X } from 'lucide-react';
@@ -7,7 +8,7 @@ import { formatBizNo, isValidBizNo, normalizeBizNo } from '@t47/core';
 import { MobileShell } from '../../layouts/MobileShell';
 import { supabase } from '../../lib/supabase';
 import { useSession } from '../../lib/session';
-import { recognize, shrink, type RecognizeResult, type RecognizedReceipt } from '../../lib/recognize';
+import { blackout, recognize, shrink, type RecognizeResult, type RecognizedReceipt } from '../../lib/recognize';
 import { sha256Hex, dHash } from '../../lib/hash';
 import { won, day, today } from '../../lib/fmt';
 import { AccountSheet, AttendeesSheet, DupSheet, ProjectSheet, PurposeSheet, splitAcct, bare, type Acct, type Companion, type DupHit, type Proj, type Recent } from './register/Sheets';
@@ -108,6 +109,9 @@ function Register() {
   const foreign = f.currency !== 'KRW';
   const flags = useMemo(() => flagged(r), [r]);
   const bad = (k: string) => flags.has(k) && !touched.has(k);
+  // AI가 애매하다고 표시한 칸은 사용자가 눌러 보거나 고쳐야 등록된다 (재무팀 요건: 인식 결과는 반드시 사람이 확인)
+  const ok = (k: string) => setTouched((t) => (t.has(k) ? t : new Set(t).add(k)));
+  const unchecked = [...flags].filter((k) => !touched.has(k)).length;
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setF((x) => ({ ...x, [k]: v })); setTouched((t) => new Set(t).add(k)); };
 
   // 같은 영수증 미리 확인 (입력이 바뀌면 다시)
@@ -136,6 +140,8 @@ function Register() {
       const out = await recognize(file);
       if (run.current !== id) return;
       setRes(out);
+      // 카드번호가 보이지 않게 미리보기도 가린 사진으로 바꾼다
+      if (out.cardBoxes?.length) blackout((await shrink(file)).blob, out.cardBoxes).then((b) => run.current === id && setUrl(URL.createObjectURL(b))).catch(() => {});
       if (!out.receipts.length) { setStep('retake'); return; }
       setF(fromReceipt(out.receipts[0])); setTouched(new Set()); setStep('confirm');
     } catch (e) {
@@ -153,7 +159,8 @@ function Register() {
   const blocker = !f.merchant.trim() ? '거래처를 넣어 주세요'
     : !f.date ? '결제일자를 넣어 주세요'
     : f.total == null ? (foreign ? '원화 결제금액을 넣어 주세요' : '총 결제금액을 넣어 주세요')
-    : !calcOk ? '금액 합계를 확인해 주세요' : null;
+    : !calcOk ? '금액 합계를 확인해 주세요'
+    : unchecked ? `빨간 칸 ${unchecked}개를 눌러 확인해 주세요` : null;
 
   async function save(force = false) {
     if (blocker || saving || !session) return;
@@ -167,7 +174,7 @@ function Register() {
       }
       let image_path: string | null = null;
       if (file) {
-        const { blob } = await shrink(file);
+        const blob = await blackout((await shrink(file)).blob, res?.cardBoxes);
         const path = `${session.user.id}/mobile/${crypto.randomUUID()}.jpg`;
         const up = await supabase.storage.from('receipts').upload(path, blob, { contentType: 'image/jpeg' });
         if (up.error) throw up.error;
@@ -270,7 +277,7 @@ function Register() {
     </div>
   );
   else if (step === 'confirm') body = (
-    <Confirm f={f} set={set} bad={bad} flags={flags} r={r} count={res?.receipts.length ?? 0} url={url} foreign={foreign}
+    <Confirm f={f} set={set} bad={bad} ok={ok} flags={flags} r={r} count={res?.receipts.length ?? 0} url={url} foreign={foreign}
       calcShown={calcShown} sum={sum} calcOk={calcOk} expense={expense} dups={dups} me={me} companions={companions} acct={acct} project={project} vehicle={vehicle} setVehicle={setVehicle} vehicles={vehicles}
       memo={memo} setMemo={setMemo} blocker={blocker} saving={saving} err={err}
       onClose={() => nav('/m')} onRetake={reset} onSheet={push} onSave={() => save(false)} />
@@ -289,6 +296,7 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
   const video = useRef<HTMLVideoElement>(null);
   const [live, setLive] = useState<boolean | null>(null);
   useEffect(() => {
+    if (hasHandFile()) return; // 홈 앨범에서 고른 사진으로 바로 넘어가는 중이면 카메라를 켜지 않는다
     let stream: MediaStream | null = null, gone = false;
     navigator.mediaDevices?.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
       .then((s) => { if (gone) { s.getTracks().forEach((t) => t.stop()); return; } stream = s; if (video.current) video.current.srcObject = s; setLive(true); })
@@ -296,10 +304,44 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
     if (!navigator.mediaDevices?.getUserMedia) setLive(false);
     return () => { gone = true; stream?.getTracks().forEach((t) => t.stop()); };
   }, []);
+  // 화면 가운데 영수증을 찾아 초록 테두리로 감싼다. found는 영상 원본 좌표, view는 화면 좌표
+  const found = useRef<Box | null>(null);
+  const [view, setView] = useState<Box | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    const SW = 160, small = document.createElement('canvas'), ctx = small.getContext('2d', { willReadFrequently: true })!;
+    let hits = 0;
+    const id = setInterval(() => {
+      const v = video.current; if (!v || !v.videoWidth) return;
+      const sh = Math.round(SW * v.videoHeight / v.videoWidth);
+      small.width = SW; small.height = sh;
+      ctx.drawImage(v, 0, 0, SW, sh);
+      const px = ctx.getImageData(0, 0, SW, sh).data, g = new Uint8Array(SW * sh);
+      for (let i = 0; i < g.length; i++) g[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
+      const b = findReceipt(g, SW, sh);
+      hits = b ? hits + 1 : 0;
+      if (!b || hits < 2) { found.current = null; setView(null); return; } // 두 번 연속 잡혀야 표시 (깜빡임 방지)
+      const k = v.videoWidth / SW;
+      found.current = { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k };
+      // object-fit: cover 로 잘려 보이는 만큼 환산
+      const s = Math.max(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
+      const ox = (v.clientWidth - v.videoWidth * s) / 2, oy = (v.clientHeight - v.videoHeight * s) / 2;
+      const f = found.current;
+      setView({ x: f.x * s + ox, y: f.y * s + oy + v.offsetTop, w: f.w * s, h: f.h * s });
+    }, 200);
+    return () => clearInterval(id);
+  }, [live]);
   const shoot = () => {
     const v = video.current; if (!v || !v.videoWidth) return;
-    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext('2d')!.drawImage(v, 0, 0);
+    // 잡힌 영수증만 (여백 4%) 잘라 보낸다. 못 잡았으면 가운데 안내 틀 영역
+    const s = Math.max(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
+    const ox = (v.clientWidth - v.videoWidth * s) / 2, oy = (v.clientHeight - v.videoHeight * s) / 2;
+    const r = found.current ?? { x: (55 - ox) / s, y: (30 - oy) / s, w: (v.clientWidth - 110) / s, h: (v.clientHeight - 60) / s };
+    const m = Math.max(r.w, r.h) * 0.04;
+    const x = Math.max(0, r.x - m), y = Math.max(0, r.y - m);
+    const w = Math.min(v.videoWidth - x, r.w + 2 * m), h = Math.min(v.videoHeight - y, r.h + 2 * m);
+    const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
+    c.getContext('2d')!.drawImage(v, x, y, w, h, 0, 0, c.width, c.height);
     c.toBlob((b) => b && onPick(new File([b], `receipt-${Date.now()}.jpg`, { type: 'image/jpeg' })), 'image/jpeg', 0.92);
   };
   const corner = (s: CSSProperties): CSSProperties => ({ position: 'absolute', width: 28, height: 28, borderColor: 'var(--white)', borderStyle: 'solid', borderWidth: 0, ...s });
@@ -314,7 +356,9 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
       </header>
       <video ref={video} autoPlay playsInline muted aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 100, bottom: 204, width: '100%', height: 'calc(100% - 304px)', objectFit: 'cover', display: live ? 'block' : 'none' }} />
       {live === false && <p style={{ position: 'absolute', left: 32, right: 32, top: '42%', margin: 0, textAlign: 'center', fontSize: 14, lineHeight: '20px', color: 'var(--on-dark-2)' }}>카메라 권한이 없어 아래 버튼으로 휴대폰 카메라를 엽니다</p>}
-      <div aria-hidden="true" style={{ position: 'absolute', left: 65, right: 65, top: 140, bottom: 244 }}>
+      {view && <div aria-hidden="true" style={{ position: 'absolute', left: view.x, top: view.y, width: view.w, height: view.h, border: '3px solid #22C55E', borderRadius: 10, boxShadow: '0 0 0 9999px rgba(0,0,0,.28)', transition: 'left .15s, top .15s, width .15s, height .15s', pointerEvents: 'none' }} />}
+      {live && <p role="status" style={{ position: 'absolute', left: 0, right: 0, bottom: 216, margin: 0, textAlign: 'center', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: view ? '#4ADE80' : 'var(--on-dark-2)' }}>{view ? '영수증을 찾았어요' : '영수증을 가운데에 맞춰 주세요'}</p>}
+      <div aria-hidden="true" style={{ position: 'absolute', left: 65, right: 65, top: 140, bottom: 244, opacity: view ? 0 : 1, transition: 'opacity .2s' }}>
         <span style={corner({ left: -10, top: -10, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 })} />
         <span style={corner({ right: -10, top: -10, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 })} />
         <span style={corner({ left: -10, bottom: -10, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 8 })} />
@@ -346,9 +390,9 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
 }
 
 /* ---------- 3. 내용 확인 ---------- */
-function Row({ label, bad, children }: { label: ReactNode; bad?: boolean; children: ReactNode }) {
+function Row({ label, bad, onTap, children }: { label: ReactNode; bad?: boolean; onTap?: () => void; children: ReactNode }) {
   return (
-    <div className={bad ? 'hl-bad' : undefined} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: -4, padding: 4, borderRadius: 14 }}>
+    <div className={bad ? 'hl-bad' : undefined} onClickCapture={bad ? onTap : undefined} onFocusCapture={bad ? onTap : undefined} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: -4, padding: 4, borderRadius: 14 }}>
       <span className="lbl">{label}</span>{children}
     </div>
   );
@@ -365,15 +409,15 @@ const section = (id: string, t: string) => <h3 id={id} className="ttl" style={{ 
 const hint: CSSProperties = { marginTop: 8, display: 'flex', alignItems: 'center', gap: 4, fontSize: 14, lineHeight: '20px', fontWeight: 500 };
 
 function Confirm(p: {
-  f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; bad: (k: string) => boolean; flags: Set<string>; r: RecognizedReceipt | null; count: number; url: string | null; foreign: boolean;
+  f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; bad: (k: string) => boolean; ok: (k: string) => void; flags: Set<string>; r: RecognizedReceipt | null; count: number; url: string | null; foreign: boolean;
   calcShown: boolean; sum: number; calcOk: boolean; expense: number | null; dups: DupHit[] | null; me: { name: string }; companions: Companion[]; acct: Acct; project: Proj; vehicle: string; setVehicle: (v: string) => void; vehicles: Vehicle[];
   memo: string; setMemo: (s: string) => void; blocker: string | null; saving: boolean; err: string | null;
   onClose: () => void; onRetake: () => void; onSheet: (k: SheetKey) => void; onSave: () => void;
 }) {
-  const { f, set, bad, r, foreign } = p;
+  const { f, set, bad, ok, r, foreign } = p;
   const people = p.companions.length + 1;
   const wd = f.date ? DOW[new Date(f.date + 'T00:00:00').getDay()] : null;
-  const toCheck = p.flags.size;
+  const toCheck = [...p.flags].filter(bad).length;
   const [pre, name] = p.acct ? splitAcct(p.acct.account) : ['', ''];
   return (
     <div style={{ padding: '44px 20px 160px' }}>
@@ -393,7 +437,7 @@ function Confirm(p: {
             {!r ? <span className="tag s-mute">직접 입력</span> : toCheck ? <span className="tag s-warn">확인 {toCheck}칸</span> : <span className="tag s-ok">모두 읽음</span>}
             {foreign && <span className="tag s-info">해외 {f.currency}</span>}
           </div>
-          {p.count > 1 && <span className="muted" style={{ marginTop: 8, fontSize: 14, lineHeight: '20px' }}>사진에서 {p.count}장을 찾아 첫 장을 넣었어요</span>}
+          {p.count > 1 && <span className="muted" style={{ marginTop: 8, fontSize: 14, lineHeight: '20px' }}>사진에서 {p.count}장을 찾아 가운데 영수증을 넣었어요</span>}
           {p.url && <button type="button" onClick={() => p.onSheet('image')} style={{ ...textBtn, marginTop: 'auto', fontSize: 14, lineHeight: '20px' }}>영수증 크게 보기</button>}
         </div>
       </section>
@@ -405,7 +449,7 @@ function Confirm(p: {
       <div className="panel" style={{ marginTop: 20, padding: 20 }}>
         <section aria-labelledby="s1">
           {section('s1', '거래 정보')}
-          <div className={bad('bizNo') ? 'hl-bad' : undefined} style={{ marginTop: 12, padding: 4, margin: '12px -4px 0', borderRadius: 14 }}>
+          <div className={bad('bizNo') ? 'hl-bad' : undefined} onClickCapture={() => ok('bizNo')} onFocusCapture={() => ok('bizNo')} style={{ marginTop: 12, padding: 4, margin: '12px -4px 0', borderRadius: 14 }}>
             <label className="lbl" htmlFor="f-biz">사업자등록번호</label>
             <input id="f-biz" className="inp mono" inputMode="numeric" value={f.bizNo} onChange={(e) => set('bizNo', e.target.value)} onBlur={() => set('bizNo', formatBizNo(f.bizNo) ?? f.bizNo)} style={{ marginTop: 8 }} />
             {f.bizNo ? (isValidBizNo(f.bizNo)
@@ -413,7 +457,7 @@ function Confirm(p: {
               : <div className="s-bad" style={hint}><X {...I} />번호를 확인해 주세요</div>)
               : r && !r.bizNoPrinted && !foreign && <div className="muted" style={hint}>영수증에 없음</div>}
           </div>
-          <div className={bad('merchant') ? 'hl-bad' : undefined} style={{ margin: '16px -4px 0', padding: 4, borderRadius: 14 }}>
+          <div className={bad('merchant') ? 'hl-bad' : undefined} onClickCapture={() => ok('merchant')} onFocusCapture={() => ok('merchant')} style={{ margin: '16px -4px 0', padding: 4, borderRadius: 14 }}>
             <label className="lbl" htmlFor="f-m">거래처</label>
             <input id="f-m" className="inp" value={f.merchant} onChange={(e) => set('merchant', e.target.value)} style={{ marginTop: 8 }} />
           </div>
@@ -424,7 +468,7 @@ function Confirm(p: {
             </div>
           )}
           <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
-            <div className={bad('date') ? 'hl-bad' : undefined} style={{ margin: -4, padding: 4, borderRadius: 14 }}>
+            <div className={bad('date') ? 'hl-bad' : undefined} onClickCapture={() => ok('date')} onFocusCapture={() => ok('date')} style={{ margin: -4, padding: 4, borderRadius: 14 }}>
               <label className="lbl" htmlFor="f-d">결제일자</label>
               <input id="f-d" className="inp" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} style={{ marginTop: 8, padding: '0 12px', minWidth: 0, boxSizing: 'border-box' }} />
               {wd && <div className="muted" style={{ marginTop: 8, fontSize: 14, lineHeight: '20px' }}>{wd}요일</div>}
@@ -455,7 +499,7 @@ function Confirm(p: {
                   <span className="muted">{f.currency}</span>
                 </label>
               </Row>
-              <Row label="원화 결제금액" bad={bad('total') || f.total == null}><Money value={f.total} onChange={(n) => set('total', n)} bold /></Row>
+              <Row label="원화 결제금액" bad={bad('total') || f.total == null} onTap={() => ok('total')}><Money value={f.total} onChange={(n) => set('total', n)} bold /></Row>
               <Row label="부가세"><div className="inp ro" style={{ width: 168, flex: 'none', justifyContent: 'flex-end', gap: 4 }}>0<span className="muted">원</span></div></Row>
               {r && r.items.length > 0 && (
                 <ul aria-label="품목" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, fontSize: 14, lineHeight: '20px' }}>
@@ -471,11 +515,11 @@ function Confirm(p: {
           ) : (
             <>
               <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <Row label="총 결제금액" bad={bad('total')}><Money value={f.total} onChange={(n) => set('total', n)} bold /></Row>
-                <Row label="과세 공급가액" bad={bad('supply')}><Money value={f.supply} onChange={(n) => set('supply', n)} /></Row>
-                <Row label="면세 금액" bad={bad('exempt')}><Money value={f.exempt} onChange={(n) => set('exempt', n)} /></Row>
-                <Row label={<>기타 제외{r?.otherNote && <span className="muted" style={{ display: 'block', fontSize: 13, lineHeight: '18px', fontWeight: 400 }}>{r.otherNote}</span>}</>} bad={bad('other')}><Money value={f.other} onChange={(n) => set('other', n)} /></Row>
-                <Row label="부가세" bad={bad('vat')}><Money value={f.vat} onChange={(n) => set('vat', n)} invalid={!p.calcOk} /></Row>
+                <Row label="총 결제금액" bad={bad('total')} onTap={() => ok('total')}><Money value={f.total} onChange={(n) => set('total', n)} bold /></Row>
+                <Row label="과세 공급가액" bad={bad('supply')} onTap={() => ok('supply')}><Money value={f.supply} onChange={(n) => set('supply', n)} /></Row>
+                <Row label="면세 금액" bad={bad('exempt')} onTap={() => ok('exempt')}><Money value={f.exempt} onChange={(n) => set('exempt', n)} /></Row>
+                <Row label={<>기타 제외{r?.otherNote && <span className="muted" style={{ display: 'block', fontSize: 13, lineHeight: '18px', fontWeight: 400 }}>{r.otherNote}</span>}</>} bad={bad('other')} onTap={() => ok('other')}><Money value={f.other} onChange={(n) => set('other', n)} /></Row>
+                <Row label="부가세" bad={bad('vat')} onTap={() => ok('vat')}><Money value={f.vat} onChange={(n) => set('vat', n)} invalid={!p.calcOk} /></Row>
               </div>
               {p.calcShown && (
                 <div className="calc" style={{ marginTop: 8, justifyContent: 'flex-end' }}>

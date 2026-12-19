@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ChevronRight } from 'lucide-react';
 import { MobileShell } from '../../layouts/MobileShell';
-import { useDark } from '../../lib/theme';
 import { signOut, useSession } from '../../lib/session';
 import { I, Switch } from './ui';
 
@@ -24,7 +23,6 @@ function Sec({ id, title, children }: { id: string; title: string; children: Rea
 export default function Settings() {
   const { profile, refresh } = useSession();
   const nav = useNavigate();
-  const [dark, toggle] = useDark();
   const [loc, setLoc] = useState(localStorage.getItem(LOC_KEY) !== '0');
   const setLocation = (v: boolean) => { localStorage.setItem(LOC_KEY, v ? '1' : '0'); setLoc(v); };
 
@@ -42,16 +40,6 @@ export default function Settings() {
           <hr className="hr" style={{ margin: '16px 0 12px' }} />
           <button type="button" onClick={refresh} style={{ display: 'block', border: 0, padding: 0, background: 'none', font: 'inherit', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--brand-ink)', cursor: 'pointer' }}>조직도에서 다시 불러오기</button>
         </section>
-
-        <Sec id="s0" title="화면">
-          <div className="panel" style={{ padding: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <span style={{ color: 'var(--ink)' }}>화면 모드</span>
-            <div className="seg" role="tablist" aria-label="화면 모드">
-              <button type="button" role="tab" aria-selected={!dark} onClick={() => dark && toggle()}>라이트</button>
-              <button type="button" role="tab" aria-selected={dark} onClick={() => !dark && toggle()}>다크</button>
-            </div>
-          </div>
-        </Sec>
 
         <Sec id="s1" title="촬영">
           <ul className="panel" style={{ margin: 0, padding: '0 16px', listStyle: 'none' }}>

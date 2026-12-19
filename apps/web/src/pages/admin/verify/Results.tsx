@@ -31,6 +31,9 @@ export function PageImage({ job, focus, bad }: { job: Job; focus?: [number, numb
     <div style={{ display: 'flex', justifyContent: 'center', padding: 12, borderRadius: 9, background: 'var(--ph)' }}>
       <div style={{ position: 'relative', lineHeight: 0 }}>
         <img src={job.url} alt={`${job.fileName} ${job.location.page}쪽`} style={{ display: 'block', maxWidth: '100%', maxHeight: 560, width: 'auto', height: 'auto', border: '1px solid var(--line16)' }} />
+        {(job.res?.cardBoxes ?? []).map((b, i) => (
+          <div key={`c${i}`} aria-hidden="true" style={{ position: 'absolute', left: pct(b[0] * s, W), top: pct(b[1] * s, H), width: pct(b[2] * s, W), height: pct(b[3] * s, H), background: '#000' }} />
+        ))}
         {boxes.map((b, i) => (
           <div key={i} className={bad ? 'hl-bad' : 'hl'} style={{ position: 'absolute', left: pct(b[0], W), top: pct(b[1], H), width: pct(b[2], W), height: pct(b[3], H) }} />
         ))}
@@ -303,7 +306,7 @@ function Detail({ f, i, n, tab, onNav, onBack, voucher, payments, receipt, job, 
         <section className="panel" aria-labelledby="src-t" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <h2 id="src-t" style={h2}>영수증 원본</h2>
-            {job?.url && <a href={job.url} target="_blank" rel="noreferrer" style={{ fontSize: 14, lineHeight: '20px', fontWeight: 600 }}>원본 열기</a>}
+            {job?.url && !job.res?.cardBoxes?.length && <a href={job.url} target="_blank" rel="noreferrer" style={{ fontSize: 14, lineHeight: '20px', fontWeight: 600 }}>원본 열기</a>}
           </div>
           {f.location ? (
             <>

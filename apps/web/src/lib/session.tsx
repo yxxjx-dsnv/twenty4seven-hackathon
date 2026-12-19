@@ -22,16 +22,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // ?demo=employee|admin 으로 들어오면 데모 계정으로 바로 로그인 (심사위원은 로그인 없이 본다)
     const demo = new URLSearchParams(location.search).get('demo');
-    let pending = false; // 데모 로그인 중에는 '세션 없음'으로 첫 화면에 튕기지 않게
+    // 데모 로그인 중에는 '세션 없음'으로 첫 화면에 튕기지 않게. 구독 직후 오는 첫 알림(INITIAL_SESSION)도 막아야 해서 처음부터 켠다
+    let pending = demo === 'employee' || demo === 'admin';
     supabase.auth.getSession().then(async ({ data }) => {
       if (!data.session && (demo === 'employee' || demo === 'admin')) {
-        pending = true;
         await demoLogin(demo).catch(() => {});
         pending = false;
         const { data: d } = await supabase.auth.getSession();
         load(d.session);
         return;
       }
+      pending = false;
       load(data.session);
     });
     const { data } = supabase.auth.onAuthStateChange((_e, s) => { if (!pending) load(s); });
@@ -51,15 +52,23 @@ export async function signIn(id: string, password: string) {
   if (error) throw new Error(error.message === 'Invalid login credentials' ? '사번 또는 비밀번호가 맞지 않아요' : error.message);
 }
 
-export async function signUp(empNo: string, name: string, email: string, password: string) {
-  const { error } = await supabase.auth.signUp({ email: toEmail(email || empNo), password, options: { data: { emp_no: empNo, name } } });
-  if (error) throw new Error(error.message);
+/** 가입: 서버 signup 함수가 ERP 조직도로 이름을 확인한 뒤 계정을 만든다. 같은 이름이 여러 부서면 부서 목록을 돌려준다 */
+export async function signUp(empNo: string, name: string, email: string, password: string, dept?: string): Promise<{ needDept?: string[] }> {
+  const { error } = await supabase.functions.invoke('signup', { body: { emp_no: empNo.trim(), name: name.trim(), email: email.trim() || undefined, password, dept } });
+  if (error) {
+    const body = await (error as { context?: Response }).context?.json().catch(() => null);
+    if (body?.need_dept) return { needDept: body.need_dept as string[] };
+    throw new Error(body?.error || '가입하지 못했습니다. 잠시 후 다시 시도해 주세요');
+  }
+  const { error: e2 } = await supabase.auth.signInWithPassword({ email: toEmail(email.trim() || empNo).toLowerCase(), password });
+  if (e2) throw new Error(e2.message);
+  return {};
 }
 
 /* 심사용 데모 계정. 가상 인물(seed.sql)이고, 처음 누르면 가입부터 한다 */
 const DEMO = {
-  employee: { empNo: '20240002', name: '이예시', email: 'demo.employee@t47.app' },
-  admin: { empNo: '20240001', name: '김가상', email: 'demo.admin@t47.app' },
+  employee: { empNo: '20240002', name: '이예시', email: '20240002@t47.app' },
+  admin: { empNo: '20240001', name: '김가상', email: '20240001@t47.app' },
 } as const;
 const DEMO_PW = 'demo-t47-2026';
 

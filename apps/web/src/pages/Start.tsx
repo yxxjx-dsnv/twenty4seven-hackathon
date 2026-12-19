@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router';
-import { Root, ModeButton } from '../lib/theme';
+import { Root } from '../lib/theme';
 import { signIn, demoLogin } from '../lib/session';
 import { supabase } from '../lib/supabase';
 
@@ -26,7 +26,6 @@ export default function Start() {
         <Link to="/" className="brand"><span className="logo" role="img" aria-label="enscape"></span>재무팀</Link>
         <span style={{ flex: 1 }} />
         <Link to="/m" className="btn line" style={{ color: 'var(--hero-ink)' }}>모바일 앱</Link>
-        <ModeButton />
       </header>
       <main style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 420px', alignItems: 'center', gap: 80, padding: '48px 120px 72px' }}>
         <section aria-labelledby="h-prod">
@@ -38,7 +37,7 @@ export default function Start() {
             <button type="button" role="tab" aria-selected={role === 'employee'} style={{ flex: 1, justifyContent: 'center' }} onClick={() => setRole('employee')}>일반 사원</button>
             <button type="button" role="tab" aria-selected={role === 'admin'} style={{ flex: 1, justifyContent: 'center' }} onClick={() => setRole('admin')}>관리자</button>
           </div>
-          <label style={{ marginTop: 20, fontSize: 14, lineHeight: '20px', fontWeight: 500, color: 'var(--ink-2)' }}>사번 또는 회사 이메일
+          <label style={{ marginTop: 20, fontSize: 14, lineHeight: '20px', fontWeight: 500, color: 'var(--ink-2)' }}>사번
             <input className="inp" style={{ marginTop: 8 }} placeholder="예: 20240002" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" />
           </label>
           <label style={{ marginTop: 16, fontSize: 14, lineHeight: '20px', fontWeight: 500, color: 'var(--ink-2)' }}>비밀번호

@@ -2,3 +2,4 @@
 let pending: File | null = null;
 export const handFile = (f: File) => { pending = f; };
 export const takeHandFile = () => { const f = pending; pending = null; return f; };
+export const hasHandFile = () => pending !== null;

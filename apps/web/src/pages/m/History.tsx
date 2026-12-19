@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useDark } from '../../lib/theme';
 import { ArrowUpDown, Calendar, Check, ChevronLeft, ChevronRight, List, Map as MapIcon, MapPin, Search, X } from 'lucide-react';
 import { MobileShell } from '../../layouts/MobileShell';
 import type { MobileReceipt } from '../../lib/supabase';
@@ -131,6 +130,8 @@ export default function History() {
 
 /* 실제 지도: Leaflet + OpenStreetMap 지도 조각 (API 키 없음, 출처 표기 필요). 다크 모드는 CSS 필터로 어둡게 */
 const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+// 위성 사진: Esri World Imagery (키 없이 출처 표기만 하면 된다)
+const SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
 function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: React.ReactNode; onSearch: () => void; label: string }) {
   // 약 1km 단위로 같은 곳을 묶는다
@@ -142,7 +143,6 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
   }, new Map<string, { k: string; lat: number; lng: number; rows: MobileReceipt[] }>()).values()].map((g) => ({ ...g, lat: g.lat / g.rows.length, lng: g.lng / g.rows.length, total: sum(g.rows, 'expense_amount') }));
   const [sel, setSel] = useState<string | null>(null);
   const cur = groups.find((g) => g.k === sel) ?? [...groups].sort((a, b) => b.total - a.total)[0];
-  const [dark] = useDark();
   const [el, setEl] = useState<HTMLDivElement | null>(null); // 로그인 확인 전엔 틀이 비어 있어 콜백 ref로 기다린다
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -152,12 +152,23 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
   useEffect(() => {
     if (!el) return;
     const m = L.map(el, { zoomControl: false, attributionControl: true });
-    L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; OpenStreetMap', className: 'osm-tiles' }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
     setReady((n) => n + 1);
     return () => { m.remove(); map.current = null; };
-  }, [el, dark]);
+  }, [el]);
+
+  // 일반 지도와 위성 사진 전환 (마지막 선택을 기억)
+  const [sat, setSat] = useState(() => localStorage.getItem('t47-map-sat') === '1');
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    localStorage.setItem('t47-map-sat', sat ? '1' : '0');
+    const base = sat
+      ? L.tileLayer(SAT, { maxZoom: 19, attribution: 'Tiles &copy; Esri' })
+      : L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; OpenStreetMap', className: 'osm-tiles' });
+    base.addTo(m);
+    return () => { base.remove(); };
+  }, [sat, ready]);
 
   useEffect(() => {
     const m = map.current; if (!m || !layer.current) return;
@@ -191,6 +202,10 @@ function MapView({ rows, seg, onSearch, label }: { rows: MobileReceipt[]; seg: R
           <button type="button" className="inp" role="search" onClick={onSearch} style={{ height: 48, background: 'var(--modal)', borderColor: 'var(--line08)', boxShadow: '0 4px 12px var(--sh12)', color: 'var(--ink-3)', cursor: 'text' }}><Search {...I} /><span>지역이나 가게 검색</span></button>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             {seg}
+            <div className="seg" role="group" aria-label="지도 종류" style={{ background: 'var(--modal)', boxShadow: '0 4px 12px var(--sh12)' }}>
+              <button type="button" aria-pressed={!sat} onClick={() => setSat(false)}>일반</button>
+              <button type="button" aria-pressed={sat} onClick={() => setSat(true)}>위성</button>
+            </div>
             <span className="chip" style={{ height: 36, background: 'var(--modal)', boxShadow: 'inset 0 0 0 1px var(--line08), 0 4px 12px var(--sh12)' }}>{label}</span>
           </div>
         </div>

@@ -3,19 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { Check, ChevronLeft } from 'lucide-react';
 import { Root } from '../../lib/theme';
 import { signUp } from '../../lib/session';
-import { SUPABASE_URL } from '../../lib/supabase';
 import { I } from './ui';
-
-const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_ceesOangbWW_YC6MiY5rXQ_NJdFVpGq';
-
-type Org = { emp_no: string; name: string; dept: string };
-
-async function checkEmp(empNo: string): Promise<Org> {
-  const r = await fetch(`${SUPABASE_URL}/functions/v1/org?emp_no=${encodeURIComponent(empNo.trim())}`, { headers: { Authorization: `Bearer ${ANON}`, apikey: ANON } });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || '사번을 찾을 수 없습니다');
-  return j as Org;
-}
 
 function Box({ on, set, id }: { on: boolean; set: (v: boolean) => void; id: string }) {
   return (
@@ -28,10 +16,9 @@ function Box({ on, set, id }: { on: boolean; set: (v: boolean) => void; id: stri
 export default function Signup() {
   const nav = useNavigate();
   const [empNo, setEmpNo] = useState('');
-  const [org, setOrg] = useState<Org | null>(null);
-  const [orgErr, setOrgErr] = useState('');
+  const [depts, setDepts] = useState<string[] | null>(null); // 같은 이름이 여러 부서일 때
+  const [dept, setDept] = useState('');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [agree, setAgree] = useState(false);
@@ -41,21 +28,17 @@ export default function Signup() {
 
   const pwOk = pw.length >= 8 && /[a-zA-Z]/.test(pw) && /\d/.test(pw);
 
-  async function verify() {
-    setOrg(null); setOrgErr('');
-    if (!empNo.trim()) return;
-    try { const o = await checkEmp(empNo); setOrg(o); if (!name) setName(o.name); } catch (e) { setOrgErr((e as Error).message); }
-  }
-
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr('');
-    if (!org) return setErr('사번을 먼저 확인해 주세요');
+    if (!/^\d{6,8}$/.test(empNo.trim())) return setErr('사번은 숫자 6~8자리로 입력해 주세요');
+    if (depts && !dept) return setErr('부서를 골라 주세요');
     if (!pwOk) return setErr('비밀번호는 8자 이상, 영문과 숫자를 넣어 주세요');
     if (pw !== pw2) return setErr('비밀번호가 서로 달라요');
     if (!agree) return setErr('개인정보 수집과 이용에 동의해 주세요');
     setBusy(true);
     try {
-      await signUp(org.emp_no, name || org.name, email, pw);
+      const r = await signUp(empNo, name, '', pw, dept || undefined);
+      if (r.needDept) { setDepts(r.needDept); setErr('같은 이름이 여러 부서에 있어요. 부서를 골라 주세요'); return; }
       localStorage.setItem('t47-save-location', loc ? '1' : '0');
       localStorage.setItem('t47-onboard', 'pending');
       nav('/m/welcome', { replace: true });
@@ -73,23 +56,19 @@ export default function Signup() {
 
         <div style={{ marginTop: 16 }}>
           <label htmlFor="l-no" className="lbl">사번</label>
-          <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
-            <input id="l-no" className={`inp mono${orgErr ? ' err' : ''}`} inputMode="numeric" value={empNo} onChange={(e) => { setEmpNo(e.target.value); setOrg(null); }} onBlur={verify} required style={{ flex: 1, minWidth: 0 }} />
-            <button type="button" className="btn sec" onClick={verify} style={{ flex: 'none', height: 48, padding: '0 12px' }}>사번 확인</button>
-          </div>
-          {org && <div className="st s-ok" style={{ display: 'flex', marginTop: 8 }}>{org.dept} {org.name}</div>}
-          {orgErr && <div className="st s-bad" style={{ display: 'flex', marginTop: 8 }}>{orgErr}</div>}
+          <input id="l-no" className="inp mono" inputMode="numeric" maxLength={8} placeholder="숫자 6~8자리" value={empNo} onChange={(e) => setEmpNo(e.target.value.replace(/\D/g, ''))} required style={{ marginTop: 8 }} />
         </div>
 
         <div style={{ marginTop: 20 }}>
           <label htmlFor="l-name" className="lbl">이름</label>
-          <input id="l-name" className="inp" value={name} onChange={(e) => setName(e.target.value)} required style={{ marginTop: 8 }} />
+          <input id="l-name" className="inp" value={name} onChange={(e) => { setName(e.target.value); setDepts(null); setDept(''); }} required style={{ marginTop: 8 }} />
+          <div className="st s-mute" style={{ display: 'flex', marginTop: 8 }}>회사 조직도에 있는 이름으로 확인합니다</div>
+          {depts && (
+            <div role="radiogroup" aria-label="부서" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+              {depts.map((d) => <button key={d} type="button" role="radio" aria-checked={dept === d} className="chip" aria-pressed={dept === d} onClick={() => setDept(d)}>{d}</button>)}
+            </div>
+          )}
         </div>
-        <div style={{ marginTop: 20 }}>
-          <label htmlFor="l-mail" className="lbl">회사 이메일</label>
-          <input id="l-mail" className="inp" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required style={{ marginTop: 8 }} />
-        </div>
-
         <div style={{ marginTop: 20 }}>
           <label htmlFor="l-pw" className="lbl">비밀번호</label>
           <input id="l-pw" className="inp" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required style={{ marginTop: 8 }} />

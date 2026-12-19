@@ -67,9 +67,10 @@ export const shortCity = (c: string) => c.replace(/(특별자치시|특별자치
 export const period = (a: string, b: string) => (a === b ? day(a) : `${day(a)} – ${day(b)}`);
 
 /** 모바일앱입력목록 26열 그대로 */
-export function exportXlsx(rows: MobileReceipt[], name: string, ym: string) {
+export function exportXlsx(rows: MobileReceipt[], name: string | ((r: MobileReceipt) => string), ym: string) {
   const sorted = [...rows].sort((a, b) => a.used_at.localeCompare(b.used_at));
-  const ws = XLSX.utils.aoa_to_sheet([[...EXPORT_HEADER], ...sorted.map((r) => exportRow(r, name))]);
+  const who = typeof name === 'string' ? () => name : name;
+  const ws = XLSX.utils.aoa_to_sheet([[...EXPORT_HEADER], ...sorted.map((r) => exportRow(r, who(r)))]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '모바일앱입력목록');
   XLSX.writeFile(wb, `모바일앱입력목록_${ym}.xlsx`);

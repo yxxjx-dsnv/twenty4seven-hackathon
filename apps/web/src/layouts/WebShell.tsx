@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { NavLink, Navigate, useNavigate } from 'react-router';
-import { Root, ModeButton } from '../lib/theme';
+import { Root } from '../lib/theme';
 import { useSession, signOut } from '../lib/session';
 
 export interface NavItem { to: string; label: string; icon: ReactNode; count?: number; bottom?: boolean }
@@ -25,7 +25,6 @@ export function WebShell({ nav, admin = false, children }: { nav: NavItem[]; adm
         <span className="muted" style={{ fontSize: 14 }}>{admin ? '재무회계팀' : '사원'}</span>
         <span style={{ flex: 1 }} />
         {profile && <span style={{ fontSize: 14, color: 'var(--ink)' }}>{profile.dept} {profile.name}</span>}
-        <ModeButton />
         <button type="button" className="btn line" onClick={async () => { await signOut(); go('/'); }}>나가기</button>
       </header>
       <nav className="sidenav" aria-label="메뉴">

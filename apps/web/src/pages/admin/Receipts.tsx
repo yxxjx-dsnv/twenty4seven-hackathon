@@ -63,6 +63,25 @@ export default function Page() {
   const idx = list.findIndex((r) => r.id === open);
   const count = (s: MobileReceipt['review_status']) => (rows ?? []).filter((r) => r.review_status === s && (!dept || r.dept === dept)).length;
 
+  // 등록된 영수증 전체(부서 필터만 적용)에 AI 분석 4가지와 지역 추출을 돌린 요약
+  const ai = useMemo(() => {
+    const rs = (rows ?? []).filter((r) => !dept || r.dept === dept);
+    const cs = rs.map(analyze);
+    const n = (i: number, cls: string) => cs.filter((c) => c[i].cls === cls).length;
+    const has = (i: number, short: string) => cs.filter((c) => c[i].short === short).length;
+    return {
+      total: rs.length,
+      cells: [
+        { k: '사업자번호', bad: n(0, 's-bad'), sub: `맞음 ${n(0, 's-ok')}, 없음 ${n(0, 's-warn') + n(0, 's-mute')}` },
+        { k: '결제금액', bad: n(1, 's-bad'), sub: `맞음 ${n(1, 's-ok')}, 해외 ${n(1, 's-mute')}` },
+        { k: '과세/면세', bad: n(2, 's-warn'), sub: `과세 ${has(2, '과세')}, 면세 ${has(2, '면세') + has(2, '과세+면세')}, 해외 ${n(2, 's-mute')}` },
+        { k: '부가세 10%', bad: n(3, 's-bad'), sub: `공급가액 대비 맞음 ${n(3, 's-ok')}` },
+      ],
+      cities: new Set(rs.map((r) => r.city).filter(Boolean)).size,
+      located: rs.filter((r) => r.city).length,
+    };
+  }, [rows, dept]);
+
   const reviewed = (r: MobileReceipt) => setRows((rs) => rs!.map((x) => (x.id === r.id ? r : x)));
 
   return (
@@ -102,6 +121,27 @@ export default function Page() {
             </div>
           </div>
 
+          <section className="panel" aria-labelledby="h-ai" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+              <h2 id="h-ai" className="ttl" style={{ margin: 0, fontSize: 16, lineHeight: '24px' }}>AI 분석</h2>
+              <span className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>{Number(month.slice(5))}월에 등록된 영수증 {ai.total}장 전체</span>
+            </div>
+            <dl style={{ margin: '12px 0 0', display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 0 }}>
+              {ai.cells.map((c, i) => (
+                <div key={c.k} style={{ padding: i ? '0 16px' : '0 16px 0 0', borderLeft: i ? '1px solid var(--line08)' : undefined }}>
+                  <dt className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>{c.k}</dt>
+                  <dd style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px', fontWeight: 600, color: c.bad ? 'var(--bad-ink)' : 'var(--ink)' }}>{c.bad ? `이상 ${c.bad}` : '이상 없음'}</dd>
+                  <dd className="muted" style={{ margin: 0, fontSize: 12, lineHeight: '18px' }}>{c.sub}</dd>
+                </div>
+              ))}
+              <div style={{ padding: '0 0 0 16px', borderLeft: '1px solid var(--line08)' }}>
+                <dt className="muted" style={{ fontSize: 13, lineHeight: '20px' }}>사용 지역</dt>
+                <dd style={{ margin: '2px 0 0', fontSize: 20, lineHeight: '28px', fontWeight: 600, color: 'var(--ink)' }}>{ai.cities}개 시</dd>
+                <dd className="muted" style={{ margin: 0, fontSize: 12, lineHeight: '18px' }}>주소에서 {ai.located}장</dd>
+              </div>
+            </dl>
+          </section>
+
           <section className="panel" aria-label="영수증 목록" style={{ overflow: 'hidden' }}>
             <table className="tbl" style={{ fontSize: 14 }}>
               <thead><tr>
@@ -125,6 +165,7 @@ export default function Page() {
                       <td><span style={{ display: 'block', color: 'var(--ink)' }}>{p?.name ?? r.emp_no}</span><span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>{r.dept}</span></td>
                       <td style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         <button type="button" onClick={() => setOpen(r.id)} style={{ padding: 0, border: 0, background: 'transparent', font: 'inherit', fontWeight: 500, color: 'var(--ink)', cursor: 'pointer' }}>{r.merchant}</button>
+                        {foreign(r) && r.merchant_name_ko && <span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>{r.merchant_name_ko}</span>}
                         {notes > 0 && <span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>AI 메모 {notes}건</span>}
                       </td>
                       <td className="num" style={{ color: 'var(--ink)' }}>{won(r.amount)}</td>
@@ -194,6 +235,7 @@ function Detail({ r, who, pos, prev, next, close, onReview }: { r: MobileReceipt
           <Photo path={r.image_path} width={240} />
           <div>
             <dl style={{ margin: 0, display: 'grid', gap: 8 }}>
+              {foreign(r) && <Field k="상호 번역">{r.merchant_name_ko ?? '번역 없음'}<span className="muted"> {r.country ?? ''}</span></Field>}
               <Field k="결제일시">{day(r.used_at)}{r.used_time && ` ${r.used_time.slice(0, 5)}`}</Field>
               <Field k="사업자번호"><span className="mono">{r.biz_no ? formatBizNo(r.biz_no) ?? r.biz_no : '없음'}</span></Field>
               {r.approval_no && <Field k="승인번호"><span className="mono">{r.approval_no}</span></Field>}
@@ -211,8 +253,22 @@ function Detail({ r, who, pos, prev, next, close, onReview }: { r: MobileReceipt
               <Field k="면세">{won(r.exempt ?? 0)}원</Field>
               {(r.other ?? 0) > 0 && <Field k="기타 (봉투 등)">{won(r.other)}원</Field>}
               <Field k="결제금액"><b>{won(r.amount)}원</b></Field>
-              <Field k="비용처리"><b>{won(r.expense_amount)}원</b></Field>
+              <Field k="비용처리"><b>{won(r.expense_amount)}원</b>{foreign(r) && <span className="muted"> 부가세 없이 전액</span>}</Field>
             </dl>
+            {foreign(r) && !!r.items?.length && (
+              <>
+                <hr className="hr" style={{ margin: '12px 0' }} />
+                <h4 className="muted" style={{ margin: '0 0 8px', fontSize: 13, lineHeight: '20px', fontWeight: 600 }}>구매 품목 번역</h4>
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
+                  {r.items.map((it, i) => (
+                    <li key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, fontSize: 14, lineHeight: '20px' }}>
+                      <span><span style={{ color: 'var(--ink)' }}>{it.nameKo || it.name}</span>{it.nameKo && <span className="muted" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>{it.name}</span>}</span>
+                      {it.amount != null && <span className="mono">{it.amount.toLocaleString('ko-KR')} {r.currency}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         </div>
 

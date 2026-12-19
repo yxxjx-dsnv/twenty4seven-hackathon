@@ -32,6 +32,7 @@ export default function App() {
             {/* 웹 관리자 (pages/admin) */}
             <Route path="/admin" element={p(() => import('./pages/admin/Home'))} />
             <Route path="/admin/receipts" element={p(() => import('./pages/admin/Receipts'))} />
+            <Route path="/admin/match" element={p(() => import('./pages/admin/Match'))} />
             <Route path="/admin/verify" element={p(() => import('./pages/admin/Verify'))} />
             <Route path="/admin/region" element={p(() => import('./pages/admin/Region'))} />
           </Routes>

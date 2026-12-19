@@ -13,7 +13,7 @@ export interface RecognizedReceipt {
   items: { name: string; nameKo?: string; amount?: number }[];
   readNotes: string[]; checks: string[]; provider: string;
 }
-export interface RecognizeResult { provider: string; width: number; height: number; receipts: RecognizedReceipt[] }
+export interface RecognizeResult { provider: string; width: number; height: number; receipts: RecognizedReceipt[]; cardBoxes?: number[][] } // cardBoxes: 노트북 서버가 찾은 카드번호 칸
 
 const FALLBACK = `${SUPABASE_URL}/functions/v1/recognize`;
 const PRIMARY = import.meta.env.VITE_RECOGNIZE_URL || FALLBACK;
@@ -35,6 +35,16 @@ async function call(url: string, body: string, token: string) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `인식 실패 (${res.status})`);
   return json as RecognizeResult;
+}
+
+/** 카드번호 칸을 검게 칠한 JPEG. 노트북 서버가 칸을 찾았을 때만 바꾼다 (좌표는 shrink한 사진 기준) */
+export async function blackout(blob: Blob, boxes?: number[][]): Promise<Blob> {
+  if (!boxes?.length) return blob;
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d')!; g.drawImage(bmp, 0, 0); g.fillStyle = '#000';
+  for (const [x, y, w, h] of boxes) g.fillRect(x, y, w, h);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('사진을 만들지 못했습니다'))), 'image/jpeg', 0.85));
 }
 
 /** 사진 한 장 인식. 사내 LLM 서버(VITE_RECOGNIZE_URL)가 안 되면 Supabase(Claude)로 넘어간다 */

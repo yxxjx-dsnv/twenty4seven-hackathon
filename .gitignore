@@ -11,6 +11,8 @@ __pycache__/
 # --- 데이터 보호: 실제 전표·영수증·추출 결과는 절대 커밋하지 않는다 ---
 *.xlsx
 *.xls
+# 가상 인물로 만든 시연용 전표만 예외
+!apps/web/public/demo/vouchers-demo.xlsx
 *.pdf
 *.pptx
 *.png

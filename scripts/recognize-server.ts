@@ -1,0 +1,43 @@
+// 현장 노트북용 인식 서버. Supabase edge function `recognize`와 같은 요청·응답 형식.
+// 사내 LLM(192.168.x)은 사내 Wi-Fi에서만 닿아서 클라우드 함수가 부를 수 없다. 이 서버를 노트북에서 띄우고
+// 프런트의 VITE_RECOGNIZE_URL을 http://localhost:8787/recognize 로 바꾸면 된다.
+//   RECEIPT_AI=local LLM_KEY=... pnpm recognize:local
+import Anthropic from '@anthropic-ai/sdk';
+import http from 'node:http';
+import { callerFromEnv, extractReceipts, imageSize, type ImageInput } from '../packages/core/src/index.ts';
+
+const caller = callerFromEnv(process.env, () => new Anthropic({ baseURL: 'https://api.anthropic.com' }) as never);
+const PORT = Number(process.env.PORT ?? 8787);
+const TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+http
+  .createServer(async (req, res) => {
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { ...cors, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method === 'OPTIONS') return send(200, {});
+    if (req.method !== 'POST' || !req.url?.startsWith('/recognize')) return send(404, { error: 'POST /recognize' });
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const b64 = String(body.image_base64 ?? '').replace(/^data:[^,]+,/, '');
+      if (!b64 || !TYPES.has(body.media_type)) return send(400, { error: 'image_base64와 media_type(png·jpeg·gif·webp)이 필요합니다' });
+      const size = body.width && body.height ? { width: body.width, height: body.height } : imageSize(Buffer.from(b64.slice(0, 200_000), 'base64'));
+      const img: ImageInput = { mediaType: body.media_type, base64: b64, width: size?.width, height: size?.height };
+      const t = Date.now();
+      const { receipts, provider } = await extractReceipts(img, caller);
+      console.log(`${new Date().toISOString()} 영수증 ${receipts.length}장 ${provider} ${Date.now() - t}ms`);
+      send(200, { receipts, provider, width: img.width, height: img.height });
+    } catch (e) {
+      console.error(e);
+      send(502, { error: `인식 실패: ${(e as Error).message}` });
+    }
+  })
+  .listen(PORT, () => console.log(`recognize 서버 http://localhost:${PORT}/recognize (${caller.name})`));

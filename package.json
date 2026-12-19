@@ -1,0 +1,21 @@
+{
+  "name": "twenty4seven",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck && tsc --noEmit -p .",
+    "eval": "node --env-file-if-exists=.env.local scripts/eval.ts",
+    "recognize:local": "node --env-file-if-exists=.env.local scripts/recognize-server.ts"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

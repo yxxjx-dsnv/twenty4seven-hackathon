@@ -7,3 +7,23 @@ node_modules/
 .bkit/
 __pycache__/
 .venv/
+
+# --- 데이터 보호: 실제 전표·영수증·추출 결과는 절대 커밋하지 않는다 ---
+*.xlsx
+*.xls
+*.pdf
+*.pptx
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.webp
+*.gif
+*.bmp
+*.tif
+*.tiff
+data/
+out/
+.cache/
+supabase/.temp/
+supabase/.branches/

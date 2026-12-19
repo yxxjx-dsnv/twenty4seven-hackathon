@@ -280,6 +280,30 @@ const erp = (path: string) => supabase.functions.invoke(`erp/${path}`, { method:
 - 영수증 저장: `project_code`=PJTNo, `project_name`=PJTName (FK 없음), `vehicle`=plate_number (유류비, 주차비, 통행료).
 - 엑셀 내보내기: 양식의 코스트센터는 (제) 계정이면 `project_name`, 아니면 부서.
 
+## 7-3. 회원가입 (`signup` 함수, 조직도 확인)
+
+ERP 조직도에 있는 이름만 가입된다. 역할은 서버가 조직도의 부서로 정한다(재무회계팀이면 admin). 세션이 없으니 JWT 검사 없이 부른다.
+
+```ts
+const { data, error } = await supabase.functions.invoke('signup', { body: { emp_no, name, email, password, dept } });
+// 성공하면 supabase.auth.signInWithPassword({ email: toEmail(email || emp_no), password })
+```
+
+요청 `POST {emp_no: '8자리 숫자', name, email?: string, password: '8자 이상', dept?: string}`. email이 비면 `${emp_no}@t47.app`.
+
+| 상태 | 응답 | 뜻 |
+|---|---|---|
+| 200 | `{ok: true, dept, role: 'employee'|'admin'}` | 가입됨(이메일 확인 없이 바로 로그인 가능) |
+| 400 | `{error}` | 사번 형식, 이름 없음, 비밀번호 8자 미만, 이메일 형식 |
+| 403 | `{error: '조직도에 없는 이름입니다'}` 또는 `{error: '선택한 부서에 그 이름이 없습니다'}` | |
+| 409 | `{need_dept: ['부서', ...]}` | 동명이인. 부서를 골라 `dept`를 넣고 다시 보낸다 |
+| 409 | `{error}` | 이미 가입된 사번, 이미 가입된 사원(같은 이름+부서), 이미 사용 중인 이메일 |
+| 502 | `{error: '지금은 사원 확인을 할 수 없습니다. 잠시 후 다시 시도해 주세요'}` | ERP 연결 안 됨. 가입시키지 않는다 |
+
+- `functions.invoke`는 2xx가 아니면 `error`를 주고 본문은 `error.context.json()`으로 읽는다(need_dept 포함).
+- ERP에 사번이 없어 본인 확인은 이름(+부서)까지만 된다. 같은 이름+부서는 한 계정만 만든다.
+- 이름, 이메일, 비밀번호는 로그에 남기지 않는다.
+
 ## 8. 데이터 보호
 
 - 카드번호·카드 소유자는 인식 스키마에 없다(추출하지 않음).

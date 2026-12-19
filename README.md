@@ -75,5 +75,6 @@
 
 ## 폴더
 
+- `docs/brief.md` — **당일 과제·심사 기준·디자인 가이드 정리 + 세션 선택 판단**
 - `docs/presentation.md` — 발표 템플릿
 - `docs/playbook.md` — 브랜픽 자동화 경험에서 가져올 패턴

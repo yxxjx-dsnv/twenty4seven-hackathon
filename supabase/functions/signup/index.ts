@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
   const dept = String(b.dept ?? '').trim();
   const email = (String(b.email ?? '').trim() || `${empNo}@t47.app`).toLowerCase();
 
-  if (!/^\d{8}$/.test(empNo)) return json({ error: '사번은 숫자 8자리로 입력해 주세요' }, 400);
+  if (!/^\d{6,8}$/.test(empNo)) return json({ error: '사번은 숫자 6~8자리로 입력해 주세요' }, 400);
   if (!name) return json({ error: '이름을 입력해 주세요' }, 400);
   if (password.length < 8) return json({ error: '비밀번호는 8자 이상으로 입력해 주세요' }, 400);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: '이메일 형식이 올바르지 않습니다' }, 400);

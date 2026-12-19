@@ -289,7 +289,7 @@ const { data, error } = await supabase.functions.invoke('signup', { body: { emp_
 // 성공하면 supabase.auth.signInWithPassword({ email: toEmail(email || emp_no), password })
 ```
 
-요청 `POST {emp_no: '8자리 숫자', name, email?: string, password: '8자 이상', dept?: string}`. email이 비면 `${emp_no}@t47.app`.
+요청 `POST {emp_no: '6~8자리 숫자', name, email?: string, password: '8자 이상', dept?: string}`. email이 비면 `${emp_no}@t47.app`.
 
 | 상태 | 응답 | 뜻 |
 |---|---|---|

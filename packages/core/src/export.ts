@@ -22,6 +22,7 @@ export interface MobileReceiptRow {
   sub_account: string | null;
   dept: string;
   cost_center?: string | null;
+  project_name?: string | null; // ERP 프로젝트명. (제) 계정은 양식의 코스트센터가 프로젝트명이다
 }
 
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -63,6 +64,6 @@ export function exportRow(r: MobileReceiptRow, userName: string): (string | numb
     r.sub_account ?? '',
     userName,
     r.dept,
-    r.cost_center ?? r.dept,
+    r.cost_center ?? (account.startsWith('(제)') && r.project_name ? r.project_name : r.dept),
   ];
 }

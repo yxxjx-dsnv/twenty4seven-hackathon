@@ -258,6 +258,28 @@ RECEIPT_AI=local,claude LLM_KEY=sk-student-... pnpm recognize:local   # http://l
 
 프로젝트·사원 목록은 주최측 API 명세가 오면 그 API로 바꾼다(지금은 목업).
 
+## 7-2. 주최측 ERP API 중계 (`erp` 함수)
+
+브라우저는 ERP 키를 모른다. 로그인한 사용자 토큰으로 Supabase 함수를 부르면 함수가 Secrets의 `ERP_API_KEY`, `ERP_BASE_URL`로 ERP를 대신 부른다. 키와 주소는 git에 넣지 않는다.
+
+```ts
+const erp = (path: string) => supabase.functions.invoke(`erp/${path}`, { method: 'GET' }); // { data, error }
+```
+
+| 경로 (GET) | 응답 |
+|---|---|
+| `/functions/v1/erp/org-chart` | `[{DeptSeq, UppDeptSeq, DeptName, employees:[{EmpName}], children:[같은 모양]}]` 루트 1개 트리. 사번 없음 |
+| `/functions/v1/erp/projects/search?q=검색어&limit=10` | `{items:[{PJTNo, PJTName, PJTTypeSeq, RegDate, PlanFrDate, PlanToDate, ISComplete}]}` q 2~50자, limit 1~10 |
+| `/functions/v1/erp/vehicles` | `[{no, plate_number, manufacturer, model, vehicle_type, status, note}]` |
+| `/functions/v1/erp/expense-categories` | `[{account, sub_accounts:[문자열]}]` 20개. 부가세대급금, 미지급금원화-법인카드는 세목이 비어 있어 사용 목적 선택에서 빼면 된다 |
+
+- 오류는 `{error: '한국어 문장'}`: 401 로그인 필요(anon 키 거부), 400 검색어 길이, 404 다른 경로, 502 ERP 연결 실패, 503 Secrets 미설정.
+- org-chart, vehicles, expense-categories는 함수 안에서 5분 캐시. 응답 본문은 로그에 남기지 않는다.
+- 조직도 실명은 화면에 보여 주기만 하고 DB에 따로 쌓지 않는다(동반 인원으로 고른 이름은 그 영수증에만 저장).
+- ERP가 안 되면(502, 503) 기존 테이블로 대신한다: `accounts`, `projects`, `rpc('search_employees')`.
+- 영수증 저장: `project_code`=PJTNo, `project_name`=PJTName (FK 없음), `vehicle`=plate_number (유류비, 주차비, 통행료).
+- 엑셀 내보내기: 양식의 코스트센터는 (제) 계정이면 `project_name`, 아니면 부서.
+
 ## 8. 데이터 보호
 
 - 카드번호·카드 소유자는 인식 스키마에 없다(추출하지 않음).

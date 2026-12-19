@@ -171,6 +171,9 @@ test('모바일 내보내기: 양식 26열, 부가세 없으면 0, 해외는 해
   assert.deepEqual([col(plain, '부가세'), col(plain, '공급가액'), col(plain, '부가세여부')], [0, 0, 'N']);
   const abroad = exportRow({ ...base, country: 'JP' }, '김가상');
   assert.deepEqual([col(abroad, '국내외구분'), col(abroad, '부가세')], ['해외', 0]);
+  // 코스트센터: (제) 계정은 프로젝트명, (판) 계정은 부서
+  assert.equal(col(exportRow({ ...base, account: '(제)여비교통비', project_name: '가상 검사기 #1' }, '김가상'), '코스트센터'), '가상 검사기 #1');
+  assert.equal(col(exportRow({ ...base, project_name: '가상 검사기 #1' }, '김가상'), '코스트센터'), '테스트팀');
 });
 
 test('인식 스키마: null 허용 칸 16개 이하 (Claude 구조화 출력 제한)', async () => {

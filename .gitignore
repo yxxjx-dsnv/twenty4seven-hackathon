@@ -34,3 +34,7 @@ supabase/.branches/
 !apps/web/public/*.jpg
 !apps/web/public/*.png
 apps/web/dist/
+
+# README 그림 (가상 데모 계정 화면과 회사 배너)
+!docs/images/*.png
+!docs/images/*.jpg

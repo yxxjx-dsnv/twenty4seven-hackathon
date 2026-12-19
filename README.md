@@ -1,3 +1,5 @@
+![enscape 영수증 관리 AI 솔루션](docs/images/banner.jpg)
+
 # 영수증 관리 AI 솔루션
 
 (주)인스케이프 재무회계팀과 직원이 함께 쓰는 법인카드 영수증 관리 서비스입니다. 직원은 휴대폰으로 영수증을 찍어 등록하고, 재무회계팀은 ERP 전표와 영수증을 AI로 맞춰 보고 고칠 칸을 받습니다. 영수증 인식은 사내 LLM을 먼저 쓰고, 실패하면 Claude로 넘어갑니다. AX 해커톤(2026-12-19) 세션1 결과물입니다.
@@ -8,6 +10,39 @@
   - 직원 웹: https://enscape-receipt.vercel.app/w?demo=employee
   - 직원 모바일: https://enscape-receipt.vercel.app/m?demo=employee
 - 데모 계정은 모두 가상 인물입니다. 사번과 비밀번호는 [docs/test-accounts.md](docs/test-accounts.md)에 있습니다.
+
+## 화면
+
+아래 화면은 배포된 서비스에 데모 계정으로 들어가 찍었습니다. 사원 이름과 가게 이름은 모두 가상입니다.
+
+### 직원 모바일
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/m-home.png" width="250" alt="모바일 홈"></td>
+    <td align="center"><img src="docs/images/m-history.png" width="250" alt="모바일 기록"></td>
+    <td align="center"><img src="docs/images/m-monthly.png" width="250" alt="모바일 월말 정리"></td>
+  </tr>
+  <tr>
+    <td align="center">홈: 이번 달 비용처리 금액, 확인 기다리는 영수증, 반려 알림</td>
+    <td align="center">기록: 월별 목록과 검산식, 지역별 사용 내역</td>
+    <td align="center">월말 정리: 계정별 합계, ERP 입력 파일 만들기</td>
+  </tr>
+</table>
+
+### 재무회계팀 웹
+
+현황: 처리할 일, ERP 전표 대조 요약, 이달 부서별과 계정별 합계
+
+![재무회계팀 현황](docs/images/admin-home.png)
+
+사원 영수증: AI 분석 요약과 영수증별 검토
+
+![사원 영수증](docs/images/admin-receipts.png)
+
+전표 비교: ERP 엑셀과 영수증 원본을 올리고 자동 매칭 시작
+
+![전표 비교](docs/images/admin-verify.png)
 
 ## 하는 일
 
@@ -28,7 +63,7 @@
 
 ### 재무회계팀 웹 (`/admin`)
 
-- 현황: 검토 대기, AI가 표시한 영수증, 반려 건수.
+- 현황: 확인 대기, 전표 불일치, 반려, AI 확인 표시의 건수와 금액. ERP 전표 대조 요약(일치율, 증빙률). 이달 사원 영수증의 검토 상태와 부서별, 계정별 합계.
 - 전표 비교: ERP 전표 엑셀과 영수증 원본(PDF, PPTX, XLSX, 이미지)을 올리면 쪽마다 영수증을 찾아 읽고, 같은 전표번호 안의 결제 행에 연결합니다.
   - 판정은 일치, 불일치, 확인 필요 셋입니다. 결제일, 거래처, 결제금액, 과세 공급가액, 부가세를 항목별로 비교하고 근거 문장을 붙입니다.
   - 고쳐야 할 칸은 셀 위치(예: Q12)와 수정 권장값으로 보여 주고, "전표 수정 권장" 엑셀로 내려받을 수 있습니다.
@@ -56,7 +91,7 @@
 
 순서는 환경 변수 `RECEIPT_AI`(예: `local,claude`)로 정합니다. AI 호출 코드는 `packages/core/src/ai.ts` 한곳에 있습니다.
 
-AI는 정해진 JSON 형식으로만 답합니다. 읽지 못한 값은 추측하지 않고 비워 둔 뒤 이유를 적습니다. 합계 검산이나 사업자번호 검증이 맞지 않으면 그 내용을 알려 주고 한 번 더 읽게 합니다.
+AI는 정해진 JSON 형식으로만 답합니다. 읽지 못한 값은 추측하지 않고 비워 둔 뒤 이유를 적습니다. 합계 검산이나 사업자번호 검증이 맞지 않으면 그 내용을 알려 주고 한 번 더 읽게 합니다. 값이 하나도 없는 빈 영수증 결과는 버립니다.
 
 ### 데이터 보호
 
@@ -65,9 +100,9 @@ AI는 정해진 JSON 형식으로만 답합니다. 읽지 못한 값은 추측�
 - ERP API 주소와 키는 Supabase Secrets에만 둡니다. `erp` 함수가 로그인한 사용자에게만, 정해진 4개 경로만 대신 호출하고 응답 본문은 기록하지 않습니다.
 - 모든 테이블에 행 단위 보안(RLS)을 켰습니다. 직원은 본인 행만, 재무회계팀은 조회와 검토만 합니다. 부서 전체 월말 정리는 같은 부서의 그달 내역만 돌려주는 DB 함수(`dept_receipts`)로 엽니다.
 - 사진은 비공개 Storage 버킷에 본인 폴더로 저장합니다.
-- 가입은 ERP 조직도에 있는 사원만 됩니다. 관리자 권한은 서버가 부서(재무회계팀)를 보고 정합니다.
+- 가입은 ERP 조직도에 있는 사원만 됩니다. 조직도에 아직 없는 신규 입사자는 인사 등록표에 사번과 이름이 함께 있을 때만 가입됩니다. 관리자 권한은 서버가 부서(재무회계팀)를 보고 정합니다.
 - 촬영 위치 저장은 설정에서 끌 수 있습니다.
-- 저장소에는 API 키와 실제 데이터가 없습니다. 키는 `.env.local`(git 제외)과 Supabase Secrets에만 두고, 엑셀, PDF, PPTX, 이미지는 `.gitignore`로 막았습니다. 예외는 가상 인물로 만든 시연용 전표 `apps/web/public/demo/vouchers-demo.xlsx`와 앱 아이콘, 배너입니다.
+- 저장소에는 API 키와 실제 데이터가 없습니다. 키는 `.env.local`(git 제외)과 Supabase Secrets에만 두고, 엑셀, PDF, PPTX, 이미지는 `.gitignore`로 막았습니다. 예외는 가상 인물로 만든 시연용 전표 `apps/web/public/demo/vouchers-demo.xlsx`, 앱 아이콘과 배너, README 그림(`docs/images`, 데모 계정 화면)입니다.
 - 개발 데이터의 "수정 후" 시트는 `pnpm eval` 채점에만 씁니다. 인식과 판정 코드는 이 시트를 읽지 않습니다.
 
 ## 구조
@@ -170,6 +205,7 @@ docs/
   ux-decisions.md         화면을 바꾼 이유
   test-accounts.md        데모 계정
   presentation.md         발표 자료 초안
+  images/                 README 그림
 ```
 
 - 화면 설계를 바꾼 이유: [docs/ux-decisions.md](docs/ux-decisions.md)

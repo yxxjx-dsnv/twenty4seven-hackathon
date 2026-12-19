@@ -84,6 +84,7 @@ export const SYSTEM_PROMPT = `당신은 한국 법인카드 영수증 판독기�
 
 규칙
 - 한 이미지에 영수증이 여러 장 있을 수 있습니다. 영수증마다 항목 하나를 만듭니다. 같은 영수증을 두 번 찍은 사진도 각각 따로 적습니다.
+- receipts 배열은 이미지 가운데에 가장 가까운 영수증부터 적고, 이미지 가장자리에 잘린 영수증은 맨 뒤에 둡니다.
 - 영수증이 아닌 것(손글씨 메모, 제목, 표지, 안내문)은 영수증으로 세지 않습니다. 영수증이 없으면 빈 배열을 돌려줍니다.
 - bbox: 영수증이 차지하는 영역을 이 이미지의 픽셀 좌표 (x, y, w, h)로 줍니다. 원점은 왼쪽 위입니다.
 - 카드번호, 카드 소유자, 손글씨로 적힌 사람 이름은 절대 적지 않습니다.
@@ -222,6 +223,17 @@ function parseReceipts(reply: Reply, img: ImageInput) {
 }
 
 /** 한 이미지의 영수증을 모두 읽는다. 결정적 검증에 실패하면 한 번만 다시 묻는다. provider는 답한 AI. */
+/** 사진 가운데에 가까운 영수증부터, 가장자리에 잘린 영수증은 뒤로 (모바일은 receipts[0]을 쓴다). 크기를 모르면 AI 순서 그대로. */
+export function byCenter<T extends { bbox: Box }>(list: T[], img: ImageInput): T[] {
+  const W = img.width, H = img.height;
+  if (!W || !H || list.length < 2) return list;
+  const key = ({ bbox: [x, y, w, h] }: T) => {
+    const cut = x <= 2 || y <= 2 || x + w >= W - 2 || y + h >= H - 2 ? 1 : 0;
+    return cut * 1e9 + Math.hypot((x + w / 2) / W - 0.5, (y + h / 2) / H - 0.5);
+  };
+  return list.map((r) => [key(r), r] as const).sort((a, b) => a[0] - b[0]).map(([, r]) => r);
+}
+
 export async function extractReceipts(img: ImageInput, caller: Caller): Promise<{ receipts: ExtractedReceipt[]; provider: string }> {
   const first = await caller.call(img);
   let provider = first.provider;
@@ -243,7 +255,7 @@ export async function extractReceipts(img: ImageInput, caller: Caller): Promise<
       // 재질의가 실패하면 첫 결과를 쓴다 (검증 실패 내역은 checks에 남는다).
     }
   }
-  return { receipts: list.map((r) => ({ ...r, checks: checkReceipt(r) })), provider };
+  return { receipts: byCenter(list, img).map((r) => ({ ...r, checks: checkReceipt(r) })), provider };
 }
 
 // ---- 이미지 크기와 bbox 보정 ----

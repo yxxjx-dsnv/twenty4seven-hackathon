@@ -176,6 +176,16 @@ test('모바일 내보내기: 양식 26열, 부가세 없으면 0, 해외는 해
   assert.equal(col(exportRow({ ...base, project_name: '가상 검사기 #1' }, '김가상'), '코스트센터'), '테스트팀');
 });
 
+test('여러 영수증: 사진 가운데 것부터, 가장자리에 잘린 것은 맨 뒤', async () => {
+  const { byCenter } = await import('./extract.ts');
+  const img = { mediaType: 'image/jpeg' as const, base64: '', width: 3000, height: 2000 };
+  const left = { id: 'left', bbox: [100, 300, 800, 1400] as [number, number, number, number] };
+  const mid = { id: 'mid', bbox: [1100, 300, 800, 1400] as [number, number, number, number] };
+  const cut = { id: 'cut', bbox: [2300, 300, 700, 1400] as [number, number, number, number] }; // 오른쪽 끝에 닿음
+  assert.deepEqual(byCenter([left, cut, mid], img).map((r) => r.id), ['mid', 'left', 'cut']);
+  assert.deepEqual(byCenter([left, mid], { ...img, width: undefined }).map((r) => r.id), ['left', 'mid']); // 크기 모르면 그대로
+});
+
 test('인식 스키마: null 허용 칸 16개 이하 (Claude 구조화 출력 제한)', async () => {
   const { RECEIPT_SCHEMA } = await import('./extract.ts');
   const unions = JSON.stringify(RECEIPT_SCHEMA).match(/"anyOf"/g)?.length ?? 0;

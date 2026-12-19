@@ -13,8 +13,8 @@ const dotted = (d: string) => d.replaceAll('-', '.');
 
 export default function History() {
   const today = localDay();
-  const [ym, setYm] = useState(today.slice(0, 7));
   const [sp] = useSearchParams();
+  const [ym, setYm] = useState(sp.get('ym') || today.slice(0, 7)); // 등록 직후에는 ?ym=결제 달
   const [mode, setMode] = useState<Mode>(sp.get('view') === 'map' ? 'map' : 'list');
   const [searching, setSearching] = useState(sp.has('q'));
   const [q, setQ] = useState(sp.get('q') ?? '');
@@ -34,6 +34,14 @@ export default function History() {
     return x;
   }, [range.from, range.to, searching, city, term]);
   const [everyRow] = useMine(); // 지도와 지역 목록은 달과 상관없이 전체 기록으로
+  // 이번 달 기록이 없으면 결제가 있는 가장 최근 달을 연다 (지난달 영수증을 월초에 올리는 경우)
+  const picked = useRef(!!sp.get('ym'));
+  useEffect(() => {
+    if (picked.current || !everyRow) return;
+    picked.current = true;
+    const t = today.slice(0, 7), ms = everyRow.map((r) => r.used_at.slice(0, 7)).filter((m) => m <= t).sort();
+    if (ms.length && !ms.includes(t)) setYm(ms[ms.length - 1]);
+  }, [everyRow, today]);
   const cities = [...new Set((everyRow ?? []).filter((r) => r.city).map((r) => r.city!))];
 
   const all = rows ?? [];

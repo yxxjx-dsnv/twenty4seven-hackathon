@@ -13,9 +13,9 @@ export default function Login() {
 
   if (!loading && session && !busy) return <Navigate to="/m" replace />;
 
-  async function run(f: () => Promise<void>) {
+  async function run(f: () => Promise<void>) { // 로그인할 때마다 튜토리얼
     setErr(''); setBusy(true);
-    try { await f(); nav('/m'); } catch (e) { setErr((e as Error).message); setBusy(false); }
+    try { await f(); localStorage.setItem('t47-onboard', 'pending'); nav('/m'); } catch (e) { setErr((e as Error).message); setBusy(false); }
   }
   const submit = (e: FormEvent) => { e.preventDefault(); run(() => signIn(id, pw)); };
 

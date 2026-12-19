@@ -697,7 +697,7 @@ function Done(p: { f: Form; url: string | null; expense: number | null; calcShow
         {p.left > 0
           ? <button type="button" className="btn btn-m pri" onClick={p.onNext}>다음 영수증 확인<span style={{ fontWeight: 500, opacity: 0.8 }}>{p.left}장 남음</span></button>
           : <button type="button" className="btn btn-m pri" onClick={p.onAgain}><Camera {...I} />한 장 더</button>}
-        <Link to={exitTo() === '/w' ? '/w' : '/m/history'} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 44, fontSize: 16, lineHeight: '24px', fontWeight: 600 }}>기록 보기</Link>
+        <Link to={exitTo() === '/w' ? '/w' : `/m/history?ym=${f.date.slice(0, 7)}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 44, fontSize: 16, lineHeight: '24px', fontWeight: 600 }}>기록 보기</Link>
       </div>
     </div>
   );

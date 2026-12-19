@@ -1,0 +1,47 @@
+import { supabase, SUPABASE_URL } from './supabase';
+
+export interface RecognizedReceipt {
+  bbox?: [number, number, number, number];
+  payDate: string | null; payTime: string | null;
+  merchantName: string | null; merchantNameKo: string | null; merchantAddress: string | null; city: string | null;
+  country: string | null; currency: string | null;
+  bizNo: string | null; bizNoPrinted: boolean;
+  total: number | null; foreignTotal: number | null;
+  taxableSupply: number | null; vat: number | null; vatStatus: 'printed' | 'not_shown' | 'unreadable';
+  exempt: number | null; other: number | null; otherNote: string | null;
+  approvalNo: string | null; receiptType: string | null; cancelled: boolean;
+  items: { name: string; nameKo?: string; amount?: number }[];
+  readNotes: string[]; checks: string[]; provider: string;
+}
+export interface RecognizeResult { provider: string; width: number; height: number; receipts: RecognizedReceipt[] }
+
+const FALLBACK = `${SUPABASE_URL}/functions/v1/recognize`;
+const PRIMARY = import.meta.env.VITE_RECOGNIZE_URL || FALLBACK;
+
+/** 긴 변을 maxSide로 줄인 JPEG */
+export async function shrink(file: Blob, maxSide = 2200): Promise<{ blob: Blob; width: number; height: number }> {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const width = Math.round(bmp.width * s), height = Math.round(bmp.height * s);
+  const c = new OffscreenCanvas(width, height);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, width, height);
+  return { blob: await c.convertToBlob({ type: 'image/jpeg', quality: 0.88 }), width, height };
+}
+
+const toBase64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(b); });
+
+async function call(url: string, body: string, token: string) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `인식 실패 (${res.status})`);
+  return json as RecognizeResult;
+}
+
+/** 사진 한 장 인식. 사내 LLM 서버(VITE_RECOGNIZE_URL)가 안 되면 Supabase(Claude)로 넘어간다 */
+export async function recognize(file: Blob, maxSide = 2200): Promise<RecognizeResult> {
+  const { blob, width, height } = await shrink(file, maxSide);
+  const body = JSON.stringify({ image_base64: await toBase64(blob), media_type: 'image/jpeg', width, height });
+  const token = (await supabase.auth.getSession()).data.session?.access_token ?? '';
+  try { return await call(PRIMARY, body, token); }
+  catch (e) { if (PRIMARY === FALLBACK) throw e; return call(FALLBACK, body, token); }
+}

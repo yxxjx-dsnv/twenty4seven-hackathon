@@ -7,13 +7,13 @@ import { won } from '../../lib/fmt';
 import { useSession } from '../../lib/session';
 import { I, localDay, monthRange, nextPayment, status, sum, useLoad, useMine, whenLabel } from './ui';
 
-/** 누르면 바로 카메라(camera) 또는 사진 앱(album)이 열리고, 고른 사진으로 등록 화면에 들어간다 */
-function Pick({ camera, className, label, children }: { camera?: boolean; className?: string; label?: string; children: ReactNode }) {
+/** 누르면 바로 사진 앱이 열리고, 고른 사진으로 등록 화면에 들어간다 */
+function Pick({ className, label, children }: { className?: string; label?: string; children: ReactNode }) {
   const nav = useNavigate();
   return (
     <label className={className} aria-label={label} style={{ cursor: 'pointer' }}>
       {children}
-      <input type="file" accept="image/*" capture={camera ? 'environment' : undefined} hidden
+      <input type="file" accept="image/*" hidden
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { handFile(f); nav('/m/new'); } }} />
     </label>
   );
@@ -67,7 +67,7 @@ export default function Home() {
           </Link>
           <span style={{ flex: 1 }} />
           <Link to="/m/history" className="t-hbtn" aria-label="기록 검색"><Search size={22} strokeWidth={1.5} /></Link>
-          <Pick camera className="t-hbtn" label="영수증 찍기"><Camera size={22} strokeWidth={1.5} /></Pick>
+          <Link to="/m/new" className="t-hbtn" aria-label="영수증 찍기"><Camera size={22} strokeWidth={1.5} /></Link>
         </header>
 
         {notice && !hide && (
@@ -115,7 +115,7 @@ export default function Home() {
             <span className="t-btn">엑셀</span>
           </Link>
           <nav className="t-links t-links-3" aria-label="영수증 올리기">
-            <Pick camera><Camera {...I} />찍기</Pick><i />
+            <Link to="/m/new"><Camera {...I} />찍기</Link><i />
             <Pick><Image {...I} />앨범</Pick><i />
             <Link to="/m/monthly"><FileSpreadsheet {...I} />내보내기</Link>
           </nav>

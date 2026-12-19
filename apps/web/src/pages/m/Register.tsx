@@ -285,6 +285,23 @@ function Register() {
 /* ---------- 1. 촬영 ---------- */
 function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () => void }) {
   const take = (e: React.ChangeEvent<HTMLInputElement>) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) onPick(x); };
+  // 실시간 카메라 (https와 권한 필요). 안 되면 셔터가 기본 카메라 앱을 연다
+  const video = useRef<HTMLVideoElement>(null);
+  const [live, setLive] = useState<boolean | null>(null);
+  useEffect(() => {
+    let stream: MediaStream | null = null, gone = false;
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
+      .then((s) => { if (gone) { s.getTracks().forEach((t) => t.stop()); return; } stream = s; if (video.current) video.current.srcObject = s; setLive(true); })
+      .catch(() => setLive(false));
+    if (!navigator.mediaDevices?.getUserMedia) setLive(false);
+    return () => { gone = true; stream?.getTracks().forEach((t) => t.stop()); };
+  }, []);
+  const shoot = () => {
+    const v = video.current; if (!v || !v.videoWidth) return;
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    c.toBlob((b) => b && onPick(new File([b], `receipt-${Date.now()}.jpg`, { type: 'image/jpeg' })), 'image/jpeg', 0.92);
+  };
   const corner = (s: CSSProperties): CSSProperties => ({ position: 'absolute', width: 28, height: 28, borderColor: 'var(--white)', borderStyle: 'solid', borderWidth: 0, ...s });
   return (
     <div style={{ position: 'relative', minHeight: '100vh', overflow: 'hidden', background: '#2E3A4D', color: 'var(--on-fill)' }}>
@@ -295,6 +312,8 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
           <span />
         </div>
       </header>
+      <video ref={video} autoPlay playsInline muted aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 100, bottom: 204, width: '100%', height: 'calc(100% - 304px)', objectFit: 'cover', display: live ? 'block' : 'none' }} />
+      {live === false && <p style={{ position: 'absolute', left: 32, right: 32, top: '42%', margin: 0, textAlign: 'center', fontSize: 14, lineHeight: '20px', color: 'var(--on-dark-2)' }}>카메라 권한이 없어 아래 버튼으로 휴대폰 카메라를 엽니다</p>}
       <div aria-hidden="true" style={{ position: 'absolute', left: 65, right: 65, top: 140, bottom: 244 }}>
         <span style={corner({ left: -10, top: -10, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 })} />
         <span style={corner({ right: -10, top: -10, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 })} />
@@ -307,11 +326,18 @@ function CameraStep({ onPick, onBack }: { onPick: (f: File) => void; onBack: () 
             <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 12, background: 'rgba(255,255,255,.12)', color: 'var(--on-fill)' }}><Image {...I} /></span>앨범
             <input type="file" accept="image/*" onChange={take} hidden />
           </label>
-          <label aria-label="지금 찍기" style={{ position: 'relative', display: 'block', width: 76, height: 76, cursor: 'pointer' }}>
-            <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', boxShadow: 'inset 0 0 0 4px var(--on-fill)' }} />
-            <span style={{ position: 'absolute', left: 9, top: 9, width: 58, height: 58, borderRadius: '50%', background: 'var(--surface)' }} />
-            <input type="file" accept="image/*" capture="environment" onChange={take} hidden />
-          </label>
+          {live !== false ? (
+            <button type="button" aria-label="지금 찍기" onClick={shoot} disabled={!live} style={{ position: 'relative', display: 'block', width: 76, height: 76, padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}>
+              <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', boxShadow: 'inset 0 0 0 4px var(--on-fill)' }} />
+              <span style={{ position: 'absolute', left: 9, top: 9, width: 58, height: 58, borderRadius: '50%', background: 'var(--white)' }} />
+            </button>
+          ) : (
+            <label aria-label="지금 찍기" style={{ position: 'relative', display: 'block', width: 76, height: 76, cursor: 'pointer' }}>
+              <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', boxShadow: 'inset 0 0 0 4px var(--on-fill)' }} />
+              <span style={{ position: 'absolute', left: 9, top: 9, width: 58, height: 58, borderRadius: '50%', background: 'var(--surface)' }} />
+              <input type="file" accept="image/*" capture="environment" onChange={take} hidden />
+            </label>
+          )}
           <span />
         </div>
       </div>
